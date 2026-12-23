@@ -5,9 +5,9 @@ import type {DepthOfFieldEffect} from 'postprocessing'
 import * as T from 'three'
 
 function portrait(){
- const bust=new T.Group(), head=new T.Group(),eyes:T.Group[]=[]
+ const bust=new T.Group(), head=new T.Group(),eyes:{socket:T.Group,gaze:T.Vector2,openLid:{value:number}}[]=[]
  bust.add(head)
- const skin='#bd7353', hair='#171c25',shirt='#30383d'
+ const skin='#b97353', hair='#171c25',shirt='#202939'
  const sphere=new T.SphereGeometry(1,36,24)
  function oval(parent:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,angle=0){
   const m=new T.Mesh(sphere,new T.MeshStandardMaterial({color:c,roughness:.68}))
@@ -19,7 +19,7 @@ function portrait(){
   mesh.scale.z=.86;parent.add(mesh);return mesh
  }
  // A continuous face surface keeps the bridge, cheeks and jaw blended in profile.
- const profile=[[-1.16,0],[-1.125,.24],[-1.04,.425],[-.86,.61],[-.59,.766],[-.27,.866],[.04,.88],[.36,.88],[.63,.85],[.92,.738],[1.14,.49],[1.29,0]]
+ const profile=[[-1.16,0],[-1.117,.286],[-1.019,.49],[-.82,.689],[-.54,.788],[-.27,.866],[.04,.88],[.36,.88],[.63,.85],[.92,.738],[1.14,.49],[1.29,0]]
  const curve=new T.SplineCurve(profile.map(([y,r])=>new T.Vector2(y,r)))
  const samples=curve.getPoints(144)
  function radius(y:number){
@@ -32,7 +32,7 @@ function portrait(){
   const g=(cx:number,cy:number,w:number,h:number)=>Math.exp(-(((Math.abs(x)-cx)/w)**2+((y-cy)/h)**2))
   return .116*g(0,.012,.126,.335)+.187*g(0,-.179,.167,.136)
    +.079*g(.133,-.209,.079,.069)+.059*g(.452,-.19,.261,.219)
-   -.055*g(.34,.116,.245,.151)+.039*g(.335,.373,.223,.102)
+   -.029*g(.34,.116,.245,.151)+.064*g(.335,.373,.223,.102)
    +.052*g(0,-.548,.342,.155)+.068*g(0,-.855,.36,.19)
  }
  function depth(x:number,y:number){
@@ -46,11 +46,37 @@ function portrait(){
   const front=T.MathUtils.smoothstep(z,.04,.32)
   pos.setZ(i,z*.86+front*swell(x,y))
   const warmth=.5*Math.exp(-(((Math.abs(x)-.48)/.28)**2+((y+.18)/.21)**2))+.37*Math.exp(-((x/.17)**2+((y+.2)/.11)**2))
-  colors.push(...complexion.clone().lerp(flush,warmth*front).toArray())
+  const ax=Math.abs(x)
+  const cheekLine=-.63+.62*ax**2+.19*ax**6
+  const beard=T.MathUtils.smoothstep(cheekLine-y,0,.29)
+  const moustache=Math.exp(-(((y+.414+.057*(ax/.27)**2)/.047)**2+(ax/.279)**6))
+  const jaw=T.MathUtils.smoothstep(-y,.684,1.045)
+  const shadow=Math.exp(-(((ax-.34)/.285)**2+((y-.169)/.145)**2))
+  const col=complexion.clone().lerp(flush,warmth*front*.64)
+  col.multiplyScalar(1-.32*shadow*front-.15*T.MathUtils.smoothstep(y,.62,.9))
+  col.lerp(new T.Color('#271e21'),Math.min(.89,.57*beard+.281*jaw+.765*moustache*front))
+  colors.push(...col.toArray())
  }
  face.setAttribute('color',new T.Float32BufferAttribute(colors,3));face.computeVertexNormals()
- head.add(new T.Mesh(face,new T.MeshStandardMaterial({vertexColors:true,roughness:.63})))
- oval(bust,skin,0,-1.33,-.09,.348,.84,.345)
+ const skinMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.681})
+ skinMaterial.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 point;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n point=position;')
+  shader.fragmentShader='varying vec3 point;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    float x=abs(point.x),y=point.y;
+    float line=-.608+.565*x*x+.22*pow(x,6.);
+    float beard=smoothstep(.0,.18,line-y);
+    float stache=1.-smoothstep(.02,.066,abs(y+.426+.056*pow(x/.27,2.)));
+    vec2 grid=vec2(atan(point.x,point.z)*108.,point.y*123.);
+    vec2 cell=floor(grid);
+    float seed=fract(sin(dot(cell,vec2(123.4,69.1)))*4861.56);
+    vec2 d=fract(grid)-vec2(.21+.58*seed,.26+.45*fract(seed*37.));
+    float follicle=1.-smoothstep(.05,.245,length(d*vec2(1.3,.72)));
+    diffuseColor.rgb*=1.-.51*max(beard,stache*(1.-smoothstep(.15,.315,x)))*follicle;
+  `)
+ }
+ head.add(new T.Mesh(face,skinMaterial))
+ oval(bust,skin,0,-1.33,-.13,.387,.84,.375)
  const torso=form(bust,shirt,[[-4,1.82],[-2.55,1.74],[-2.22,1.68],[-2.01,1.56],[-1.87,1.39],[-1.61,.66],[-1.51,.42],[-1.5,.31]])
  torso.scale.z=.54;torso.position.y=-.075
  oval(bust,'#1b2025',0,-1.61,0,.51,.114,.365)
@@ -71,33 +97,82 @@ function portrait(){
    }
   }
   geometry.computeVertexNormals()
-  head.add(new T.Mesh(geometry,new T.MeshStandardMaterial({color,roughness:.57,side:T.DoubleSide})))
+  const material=new T.MeshStandardMaterial({color,roughness:.615,side:T.DoubleSide})
+  if(width>.065){
+   // Tangential grooves break up the broad highlight on the swept hair.
+   material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec2 along;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n along=uv;')
+    shader.fragmentShader='varying vec2 along;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+     #include <roughnessmap_fragment>
+     float wave=along.y*6.283185+0.12*sin(along.x*4.0+along.y*7.0);
+     float lines=sin(58.*wave+1.8*sin(7.*wave))+0.6*sin(111.*wave);
+     roughnessFactor+=.043*lines;
+     diffuseColor.rgb*=1.+.16*lines;
+    `)
+   }
+  }
+  head.add(new T.Mesh(geometry,material))
  }
  const lids:T.Group[]=[]
- oval(head,hair,0,.692,-.27,.966,.799,.927)
+ oval(head,hair,0,.655,-.282,.938,.836,.942)
  for(const side of [-1,1]){
-  const x=side*.339
-  oval(head,skin,side*.878,-.172,-.02,.203,.32,.151,-side*.22)
+  const x=side*.345
+  oval(head,skin,side*.87,-.148,-.02,.189,.299,.147,-side*.22)
   oval(head,'#a34c3c',side*.92,-.157,.101,.101,.194,.047,-side*.22)
   oval(head,skin,side*.898,-.234,.131,.074,.092,.036)
-  oval(head,hair,side*.829,.48,.038,.124,.519,.36,side*.081)
+  oval(head,hair,side*.817,.434,.015,.118,.527,.361,side*.081)
+  // A domed almond-shaped surface shares the facial contour at both corners.
   const socket=new T.Group()
-  socket.position.set(x,.101,.687);head.add(socket);lids.push(socket)
-  const rim=oval(socket,'#854434',0,.008,-.017,.219,.175,.15)
-  rim.rotation.y=side*.23
-  const white=oval(socket,'#fff5df',0,0,.007,.204,.158,.154)
-  white.rotation.y=side*.22
-  const pivot=new T.Group();socket.add(pivot);eyes.push(pivot)
-  oval(pivot,'#291d19',0,0,.161,.077,.093,.018)
-  oval(pivot,'#754628',0,-.003,.165,.069,.081,.016)
-  oval(pivot,'#0e1016',0,.004,.175,.049,.061,.015)
-  oval(pivot,'#ffffff',-.017,.039,.19,.016,.018,.005)
-  oval(pivot,'#ffebce',.026,-.023,.19,.006,.007,.003)
-  const lift=side===-1?.037:0
-  const brow=[[.125,.366],[.245,.408+lift],[.391,.421+lift],[.516,.383],[.615,.303]]
-  sweep(brow.map(([u,y])=>[side*u,y,depth(u,y)+.025]),.054,.034,hair,.42)
-  const nx=side*.096,ny=-.243
-  oval(head,'#723427',nx,ny,depth(nx,ny),.034,.014,.009,-side*.16)
+  socket.position.set(x,.107,depth(x,.107));head.add(socket);lids.push(socket)
+  const mat=new T.ShaderMaterial({
+   uniforms:{gaze:{value:new T.Vector2()},openLid:{value:1}},
+   vertexShader:`
+    varying vec2 local;
+    void main(){
+     local=position.xy;
+     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+   fragmentShader:`
+    varying vec2 local;
+    uniform vec2 gaze;
+    uniform float openLid;
+    void main(){
+     vec2 delta=(local*vec2(1.,openLid)-gaze)*vec2(.99,1.);
+     float r=length(delta);
+     float angle=atan(delta.y,delta.x);
+     float strand=sin(angle*65.+sin(angle*13.)*3.)*.028;
+     vec3 iris=mix(vec3(.039,.014,.006),vec3(.26,.113,.041),clamp(.45-delta.y*6.+strand*2.,0.,1.));
+     iris=mix(iris,vec3(.023,.009,.006),smoothstep(.072,.084,r));
+     iris=mix(vec3(.005,.004,.005),iris,smoothstep(.046,.049,r));
+     float shade=smoothstep(.002,.093,local.y);
+     vec3 sclera=mix(vec3(.842,.733,.61),vec3(.57,.37,.295),pow(abs(local.x)/.21,3.));
+     vec3 color=mix(iris,sclera,smoothstep(.083,.087,r))*(1.-.49*shade);
+     color+=vec3(1.)*(1.-smoothstep(.011,.016,length(delta-vec2(-.024,.032))));
+     color+=vec3(.61)*(1.-smoothstep(.004,.008,length(delta-vec2(.029,.012))));
+     gl_FragColor=vec4(color,1.);
+    }`
+  })
+  eyes.push({socket,gaze:mat.uniforms.gaze.value,openLid:mat.uniforms.openLid})
+  function patch(part:number){
+   const geo=new T.PlaneGeometry(2,2,56,16),v=geo.attributes.position
+   for(let i=0;i<v.count;i++){
+    const u=v.getX(i),t=(v.getY(i)+1)/2,dx=u*.198
+    const a=Math.pow(Math.max(0,1-u*u),.737)
+    const lower=-.078*a,upper=.097*a
+    const dy=.018*side*u+(part===0?T.MathUtils.lerp(lower,upper,t):part===1?upper+.061*t*a:lower-.039*(1-t)*a)
+    const base=depth(x+dx,.107+dy)-socket.position.z
+    const z=base+.009+a*(part===0?.093*(1-.68*(2*t-1)**2):part===1?.034*(1-t)+.024*Math.sin(Math.PI*t):.032*t+.012*Math.sin(Math.PI*t))
+    v.setXYZ(i,dx,dy,z)
+   }
+   geo.computeVertexNormals()
+   socket.add(new T.Mesh(geo,part===0?mat:new T.MeshStandardMaterial({color:part===1?'#8e4b35':'#be7457',side:T.DoubleSide})))
+  }
+  patch(0);patch(1);patch(2)
+  const lift=side===-1?.029:0
+  const brow=[[.135,.309],[.235,.341+lift],[.395,.36+lift],[.519,.339],[.621,.271]]
+  sweep(brow.map(([u,y])=>[side*u,y,depth(u,y)+.014]),.044,.026,hair,.58)
+  const nx=side*.099,ny=-.242
+  oval(head,'#5d291f',nx,ny,depth(nx,ny)+.007,.028,.012,.009,-side*.19)
  }
  // Smile follows the actual cheek surface. One continuous ivory strip avoids gaps.
  function band(color:string,center:(u:number)=>number,half:number,offset:number,bulge:number,width=.328){
@@ -111,64 +186,68 @@ function portrait(){
   geo.computeVertexNormals()
   head.add(new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.66})))
  }
- const smile=(u:number)=>-.559+.084*u*u+.018*u
- band('#a04b40',u=>smile(u)+.018*(1-u*u),.102,.004,.015)
- band('#c46955',u=>smile(u)-.031*(1-u*u),.107,.006,.021)
- band('#512526',smile,.078,.029,.004)
- band('#fff3dd',u=>smile(u*.936)+.019*(1-u*u),.046,.036,.006,.307)
- // A loose side part with overlapping, rounded tips.
+ const smile=(u:number)=>-.554+.063*u*u+.011*u
+ band('#8d4538',u=>smile(u)+.018*(1-u*u),.071,.004,.015)
+ band('#c46955',u=>smile(u)-.031*(1-u*u),.068,.006,.021)
+ band('#512526',smile,.042,.029,.004)
+ band('#fff3dd',u=>smile(u*.936)+.009*(1-u*u),.024,.036,.004,.287)
+ // Swept quiff, layered from the temples towards the side part.
  const locks=[
-  [[-.13,1.357,.21],[-.49,1.263,.467],[-.835,.96,.376],[-.905,.526,.228]],
-  [[-.13,1.406,.264],[-.407,1.195,.687],[-.677,.934,.667],[-.788,.551,.491]],
-  [[-.18,1.303,.494],[-.249,1.039,.831],[-.461,.78,.857],[-.583,.557,.698]],
-  [[-.266,1.347,.393],[-.207,1.078,.815],[-.068,.827,.903],[.135,.566,.791]],
-  [[-.239,1.48,.173],[.013,1.247,.735],[.314,.944,.834],[.511,.601,.701]],
-  [[-.087,1.428,.108],[.341,1.278,.475],[.595,.979,.649],[.732,.518,.582]],
-  [[.245,1.374,.108],[.641,1.147,.389],[.833,.847,.393],[.842,.353,.289]],
-  [[-.24,1.21,.561],[-.084,1.066,.893],[.122,.893,.934],[.31,.708,.83]]
+ [[.22,1.31,-.19],[-.26,1.423,.025],[-.805,1.093,.165],[-.902,.452,.178]],
+ [[.504,1.141,.159],[.136,1.471,.206],[-.509,1.36,.394],[-.872,.841,.299],[-.903,.282,.142]],
+ [[.547,1.155,.354],[.08,1.406,.466],[-.592,1.233,.533],[-.858,.769,.409],[-.861,.411,.199]],
+ [[.538,1.077,.434],[.181,1.36,.598],[-.269,1.34,.784],[-.753,.944,.553],[-.857,.48,.277]],
+ [[.542,1.023,.471],[.252,1.287,.695],[-.119,1.199,.834],[-.546,.958,.718],[-.812,.577,.397]],
+ [[.521,1.046,.486],[.246,1.045,.784],[-.173,.902,.858],[-.641,.819,.589],[-.855,.61,.268]],
+ [[.42,1.175,.197],[.767,1.114,.247],[.909,.742,.27],[.879,.34,.132]],
+ [[.469,1.118,.402],[.653,1.073,.51],[.87,.726,.354],[.852,.285,.175]],
+ [[.444,.994,.493],[.566,.967,.621],[.764,.794,.528],[.872,.446,.198]],
+ [[.234,1.154,.619],[.382,.974,.77],[.565,.815,.663],[.801,.537,.353]]
  ]
- locks.forEach((points,i)=>sweep(points,[.172,.184,.115,.156,.181,.184,.178,.081][i],i===7?.061:.147,i%2?'#20242c':hair,.65))
- // Map the graphics onto the curved cheeks, including at oblique camera angles.
- function sticker(label:string,theta:number,y:number,a:number,color:string,w:number){
-  const c=document.createElement('canvas');c.width=512;c.height=196
-  const ctx=c.getContext('2d')!;ctx.translate(256,98);ctx.textAlign='center';ctx.textBaseline='middle'
-  ctx.font='900 132px Arial';ctx.lineJoin='round'
-  ctx.scale(434/ctx.measureText(label).width,1)
-  ctx.strokeStyle='#fffaf0';ctx.lineWidth=30;ctx.strokeText(label,0,6)
-  ctx.strokeStyle='#232632';ctx.lineWidth=5;ctx.strokeText(label,0,6)
-  ctx.fillStyle=color;ctx.fillText(label,0,6)
-  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
-  const geo=new T.PlaneGeometry(w,w*.39,36,18),pos=geo.attributes.position
-  for(let i=0;i<pos.count;i++){
-   const u=pos.getX(i),v=pos.getY(i)
-   const angle=theta+(u*Math.cos(a)-v*Math.sin(a))/.81
-   const py=y+v*Math.cos(a)+u*Math.sin(a)
-   const r=radius(py),x=Math.sin(angle)*r
-   pos.setXYZ(i,x,py,depth(x,py)+.009)
-  }
-  geo.computeVertexNormals()
-  head.add(new T.Mesh(geo,new T.MeshStandardMaterial({map,transparent:true,alphaTest:.22,roughness:.68})))
- }
- sticker('I ♥ DIT',.681,-.181,-.13,'#252334',.599)
- sticker('ML',.805,-.486,-.45,'#5083bf',.478)
- sticker('</>',-.687,-.157,.178,'#376ca2',.473)
- sticker('AI',-.769,-.413,.23,'#ffba48',.349)
- sticker('★',-1.117,-.319,.12,'#c95265',.245)
- sticker('∞',1.138,.116,.41,'#f7b031',.235)
+ locks.forEach((pts,i)=>sweep(pts,[.24,.222,.181,.174,.156,.119,.205,.154,.103,.091][i],i<7?.155:.109,i%2?'#191a20':'#13151c',.22))
  return {bust,head,eyes,lids}
 }
 
-// Focus point, orbit yaw and elevation, visible height and horizontal framing.
+// Scroll stop, aim point, yaw, pitch, view height and lateral framing.
+// The opening moves to screen right before the camera closes on the near eye.
 const shots=[
- [0,-.53,0,0,-.04,5.25,0],
- [.525,-.178,.59,.79,-.11,1.79,.47],
- [.562,-.46,.469,1.03,.07,1.47,.493],
- [-.536,-.16,.585,-.681,.328,1.63,.478],
- [-.535,-.412,.51,-.82,-.46,1.78,.51],
- [0,-.485,0,-.08,-.19,5.19,.35],
- [0,-.35,0,.32,.05,4.5,.43],
- [0,-.2,0,-.25,.04,3.8,.54]
+ [0,0,-.48,0,0,-.04,5.44,0],
+ [.29,0,-.48,0,0,-.04,5.44,0],
+ [.484,.02,-.175,.17,.306,-.108,3.35,-.531],
+ [.582,.18,-.061,.48,.593,-.122,1.91,.014],
+ [.72,.415,-.012,.713,.816,-.104,1.32,.474],
+ [1.12,.415,-.012,.713,.816,-.104,1.32,.474],
+ [1.85,.495,-.213,.626,1.264,.047,1.145,.411],
+ [2.12,.495,-.213,.626,1.264,.047,1.145,.411],
+ [2.49,.018,.073,.814,.008,.061,.931,.238],
+ [2.86,-.391,-.038,.683,-.765,.362,1.135,.465],
+ [3.12,-.391,-.038,.683,-.765,.362,1.135,.465],
+ [3.86,-.451,-.119,.67,-.883,-.623,1.369,.493],
+ [4.1,-.451,-.119,.67,-.883,-.623,1.369,.493],
+ [4.54,-.26,-.29,.32,-.49,-.265,2.803,.499],
+ [4.9,0,-.45,0,-.09,-.046,5.18,.36],
+ [5.16,0,-.45,0,-.09,-.046,5.18,.36],
+ [6,0,-.35,0,.32,.05,4.5,.43],
+ [7,0,-.2,0,-.25,.04,3.8,.54]
 ]
+// Monotone cubic interpolation preserves continuity without overshooting a pose.
+function cameraTrack(f:number){
+ let j=0
+ while(j<shots.length-2 && f>shots[j+1][0]) j++
+ const start=shots[j],end=shots[j+1],span=end[0]-start[0],u=T.MathUtils.clamp((f-start[0])/span,0,1)
+ return (col:number)=>{
+  const k=col+1
+  const value=(n:number)=>k===6?Math.log(shots[n][k]):shots[n][k]
+  function slope(n:number){
+   if(n===0||n===shots.length-1)return 0
+   const a=(value(n)-value(n-1))/(shots[n][0]-shots[n-1][0])
+   const b=(value(n+1)-value(n))/(shots[n+1][0]-shots[n][0])
+   return a*b<=0?0:2*a*b/(a+b)
+  }
+  const v=T.MathUtils.lerp(value(j),value(j+1),u*u*(3-2*u))+span*u*(1-u)*((1-u)*slope(j)-u*slope(j+1))
+  return k===6?Math.exp(v):v
+ }
+}
 
 export default function Scene(){
  const {bust,eyes,lids,head}=useMemo(portrait,[])
@@ -215,15 +294,13 @@ export default function Scene(){
   while(i<stops.length-2 && scrollY>=stops[i+1])i++
   const portion=T.MathUtils.clamp((scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]),0,1)
   // Exact critically damped response. Preserve velocity across scroll reversals.
-  const goal=i+T.MathUtils.smoothstep(portion,.035,.965)
-  const step=Math.min(dt,.11), rate=10.8, decay=Math.exp(-rate*step)
+  const goal=i+portion
+  const step=Math.min(dt,.11), rate=12.4, decay=Math.exp(-rate*step)
   const delta=state.progress-goal, impulse=state.velocity+rate*delta
   state.progress=goal+(delta+impulse*step)*decay
   state.velocity=(state.velocity-rate*impulse*step)*decay
-  const f=reduce?0:T.MathUtils.clamp(state.progress,0,shots.length-1)
-  const j=Math.min(Math.floor(f),shots.length-2)
-  const u=f-j,mix=u*u*(3-2*u)
-  const at=(k:number)=>T.MathUtils.lerp(shots[j][k],shots[j+1][k],.52*u+.48*mix)
+  const f=reduce?0:T.MathUtils.clamp(state.progress,0,7)
+  const at=cameraTrack(f)
   const time=clock.elapsedTime
   const blink=reduce?1:1-.964*Math.exp(-(((time%5.7-3.6)/.079)**2))
   lids.forEach(socket=>{socket.scale.y=blink})
@@ -232,28 +309,27 @@ export default function Scene(){
   parallax.lerp(pointer,1-Math.exp(-3.5*dt))
   target.set(at(0),at(1),at(2))
   const yaw=at(3)+(reduce?0:parallax.x*.078),pitch=at(4)+(reduce?0:parallax.y*.058)
-  const height=Math.exp(T.MathUtils.lerp(Math.log(shots[j][5]),Math.log(shots[j+1][5]),.5*(u+mix)))*Math.max(1,.586/ratio)
+  const height=at(5)*Math.max(1,T.MathUtils.lerp(.59,.835,T.MathUtils.smoothstep(f,0,.94)*(1-T.MathUtils.smoothstep(f,4,5)))/ratio)
   const dist=height/(2*Math.tan(T.MathUtils.degToRad(12)))
   orbit.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
   camera.position.copy(target).addScaledVector(orbit,dist)
   camera.lookAt(target)
   offset.set(1,0,0).applyQuaternion(camera.quaternion)
-  camera.position.addScaledVector(offset,at(6)*height*Math.min(ratio,1.94)*.5)
+  camera.position.addScaledVector(offset,at(6)*height*Math.min(ratio,1.94)*.5*(ratio<.85?.69:1))
   camera.updateMatrixWorld()
   if(dof.current){
    dof.current.target?.copy(target)
-   dof.current.bokehScale=reduce?0:.08+3.6*T.MathUtils.smoothstep(5.2-height,0,3.3)
+   dof.current.bokehScale=reduce?0:.08+3.05*T.MathUtils.smoothstep(5.2-height,0,3.3)
   }
-  eyes.forEach((eye,index)=>{
-   eye.getWorldPosition(projected).project(camera)
+  eyes.forEach(({socket,gaze,openLid},index)=>{
+   openLid.value=blink
+   socket.getWorldPosition(projected).project(camera)
    const dx=pointer.x-projected.x,dy=pointer.y-projected.y
    const near=state.active?Math.max(0,1-Math.hypot(dx*ratio,dy)*2.65):0
-   const a=state.active?Math.tanh(dx*2.26)*.565+(index?-1:1)*near*.123:0
-   const b=state.active?-Math.tanh(dy*2.1)*.432:0
-   eye.rotation.order='YXZ'
-   eye.rotation.y=T.MathUtils.damp(eye.rotation.y,a+(index?1:-1)*.065,18,dt)
-   eye.rotation.x=T.MathUtils.damp(eye.rotation.x,b,18,dt)
-   eye.scale.set(1.09,1,1)
+   const a=(state.active?Math.tanh(dx*2.18)*.076+(index?-1:1)*near*.031:0)+Math.sin(yaw)*.014
+   const b=(state.active?Math.tanh(dy*2.35)*.031:0)+.011
+   gaze.x=T.MathUtils.damp(gaze.x,a,18,dt)
+   gaze.y=T.MathUtils.damp(gaze.y,b,18,dt)
   })
  })
  return <>
