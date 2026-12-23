@@ -88,23 +88,23 @@ export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:bo
    state.stops=[0,...entries.map(e=>top(e)-innerHeight*.3),end,end+innerWidth]
   }
   function move(e:PointerEvent){
-   if(e.pointerType==='touch' && e.type==='pointermove')return
+   if((e.pointerType==='touch') !== (e.type==='pointerup'))return
    state.active=true
    state.pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)
   }
-  function reset(){state.active=false;state.pointer.set(0,0)}
+  function reset(e:Event){if(e instanceof PointerEvent && e.pointerType==='touch')return;state.active=false;state.pointer.set(0,0)}
   const observer=new ResizeObserver(measure)
   observer.observe(document.body);entries.forEach(el=>observer.observe(el))
   measure()
   window.addEventListener('resize',measure)
   window.addEventListener('pointermove',move,{passive:true,capture:true})
-  window.addEventListener('pointerdown',move,{passive:true})
+  window.addEventListener('pointerup',move,{passive:true})
   window.addEventListener('blur',reset)
   document.addEventListener('pointerleave',reset)
   return ()=>{
    window.removeEventListener('resize',measure)
    window.removeEventListener('pointermove',move,true)
-   window.removeEventListener('pointerdown',move)
+   window.removeEventListener('pointerup',move)
    window.removeEventListener('blur',reset)
    document.removeEventListener('pointerleave',reset)
   }

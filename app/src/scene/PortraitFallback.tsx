@@ -11,14 +11,15 @@ export default function PortraitFallback({paused}:{paused:boolean}){
   const gallery=document.querySelector('.wk-gallery')
   const eyes=layer.querySelector('svg')!
   const move=(e:PointerEvent)=>{
-   if(paused||e.pointerType==='touch')return
+   if(paused || (e.pointerType==='touch') !== (e.type==='pointerup'))return
    const rect=layer.getBoundingClientRect()
    const dx=23*Math.tanh((e.clientX-rect.left-rect.width*.506)/240)
    const dy=12*Math.tanh((e.clientY-rect.top-rect.height*.332)/180)
    eyes.style.opacity='1'
    eyes.querySelectorAll('circle').forEach(p=>p.style.transform='translate('+dx+'px,'+dy+'px)')
   }
-  const reset=()=>{eyes.style.opacity='0'}
+  const reset=(e:PointerEvent)=>{if(e.pointerType!=='touch')eyes.style.opacity='0'}
+  window.addEventListener('pointerup',move)
   window.addEventListener('pointermove',move)
   document.addEventListener('pointerleave',reset)
   let frame=0
@@ -40,10 +41,10 @@ export default function PortraitFallback({paused}:{paused:boolean}){
   }
   function update(){if(!frame)frame=requestAnimationFrame(render)}
   render()
-  if(paused) return ()=>{window.removeEventListener('pointermove',move);document.removeEventListener('pointerleave',reset)}
+  if(paused) return ()=>{window.removeEventListener('pointerup',move);window.removeEventListener('pointermove',move);document.removeEventListener('pointerleave',reset)}
   window.addEventListener('scroll',update,{passive:true})
   window.addEventListener('resize',update)
-  return ()=>{window.removeEventListener("pointermove",move);document.removeEventListener("pointerleave",reset);cancelAnimationFrame(frame);window.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
+  return ()=>{window.removeEventListener('pointerup',move);window.removeEventListener("pointermove",move);document.removeEventListener("pointerleave",reset);cancelAnimationFrame(frame);window.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
  },[paused])
  return <div ref={ref} style={{width:1254,height:1254,transformOrigin:'0 0',transition:'transform .2s ease-out'}}>
    <img src="./avatar.png" width="1254" height="1254" alt=""/>
