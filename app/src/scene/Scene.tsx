@@ -9,12 +9,13 @@ const fragment=`
  uniform sampler2D photo;
  uniform vec2 gaze;
  uniform float tracking;
+ varying float focusBlur;
  uniform float turn;
  varying vec2 source;
  varying vec3 light;
  varying vec3 tint;
  vec3 pixel(vec2 p){
-   return texture2D(photo,p/1254.).rgb;
+   return texture2D(photo,p/1254.,focusBlur).rgb;
  }
  void main(){
    vec2 p=source;
@@ -45,7 +46,7 @@ const fragment=`
  }
 `
 
-export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
+export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:boolean)=>void}){
  useEffect(()=>{onReady(true)},[onReady])
  const mesh=useRef<T.Group>(null)
  const {scene}=useLoader(GLTFLoader,'./Surya.glb')
@@ -57,6 +58,7 @@ export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
  const photo=parts.find(p=>p.material.map)?.material.map
  const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0},turn:{value:0}}),[photo])
  const material=useMemo(()=>new T.ShaderMaterial({uniforms,vertexColors:true,fragmentShader:fragment,vertexShader:`
+  varying float focusBlur;
   varying vec2 source;
   varying vec3 tint;
   varying vec3 light;
@@ -68,24 +70,25 @@ export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
    float key=max(0.,dot(n,normalize(vec3(.55,.61,.62))));
    float rim=pow(1.-abs(n.z),3.);
    light=mix(vec3(1.),vec3(.67+.49*key)+rim*vec3(.18,.23,.29),turn);
-   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   vec4 world=modelMatrix*vec4(position,1.);
+   float depth=abs(world.z)*1254./length(modelMatrix[0].xyz);
+   focusBlur=smoothstep(.16,.8,turn)*smoothstep(18.,152.,depth)*2.8;
+   gl_Position=projectionMatrix*viewMatrix*world;
   }
  `}),[uniforms])
  const state=useMemo(()=>({
-  pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0],reduce:false,active:false
+  eye:new T.Vector3(),pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0],active:false,drawn:false,lastWidth:0,lastHeight:0
  }),[])
  useEffect(()=>{
   const entries=Array.from(document.querySelectorAll('.tl-entry'))
   const gallery=document.querySelector('.wk-gallery')
-  const media=matchMedia('(prefers-reduced-motion: reduce)')
   function measure(){
-   state.reduce=media.matches
    const top=(el:Element)=>el.getBoundingClientRect().top+scrollY
    const end=gallery?top(gallery):document.body.scrollHeight
    state.stops=[0,...entries.map(e=>top(e)-innerHeight*.3),end,end+innerWidth]
   }
   function move(e:PointerEvent){
-   if(e.pointerType==='touch')return
+   if(e.pointerType==='touch' && e.type==='pointermove')return
    state.active=true
    state.pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)
   }
@@ -93,32 +96,37 @@ export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
   const observer=new ResizeObserver(measure)
   observer.observe(document.body);entries.forEach(el=>observer.observe(el))
   measure()
-  media.addEventListener('change',measure)
   window.addEventListener('resize',measure)
   window.addEventListener('pointermove',move,{passive:true,capture:true})
+  window.addEventListener('pointerdown',move,{passive:true})
   window.addEventListener('blur',reset)
   document.addEventListener('pointerleave',reset)
   return ()=>{
-   observer.disconnect();media.removeEventListener('change',measure)
    window.removeEventListener('resize',measure)
    window.removeEventListener('pointermove',move,true)
+   window.removeEventListener('pointerdown',move)
    window.removeEventListener('blur',reset)
    document.removeEventListener('pointerleave',reset)
   }
  },[state])
  useFrame(({size},dt)=>{
-  const {stops,parallax,pointer,reduce}=state
+  const {stops,parallax,pointer}=state
+  if(paused && state.drawn && size.width===state.lastWidth && size.height===state.lastHeight) return
+  state.drawn=true
+  state.lastWidth=size.width
+  state.lastHeight=size.height
+  if(paused){state.progress=0;state.velocity=0;pointer.set(0,0);parallax.set(0,0)}
   const ratio=size.width/size.height
   let i=0
   while(i<stops.length-2 && scrollY>=stops[i+1])i++
   const portion=T.MathUtils.clamp((scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]),0,1)
   // Exact critically damped response. Preserve velocity across scroll reversals.
-  const goal=i+portion
-  const step=Math.min(dt,.11), rate=12.4, decay=Math.exp(-rate*step)
+  const goal=paused?0:i+portion
+  const step=Math.min(dt,.11), rate=10.5, decay=Math.exp(-rate*step)
   const delta=state.progress-goal, impulse=state.velocity+rate*delta
   state.progress=goal+(delta+impulse*step)*decay
   state.velocity=(state.velocity-rate*impulse*step)*decay
-  const f=reduce?0:T.MathUtils.clamp(state.progress,0,7)
+  const f=T.MathUtils.clamp(state.progress,0,7)
   const at=cameraTrack(f)
   const mobile=1-T.MathUtils.smoothstep(ratio,.55,1.2)
   const travel=T.MathUtils.smoothstep(f,.29,.75)*(1-T.MathUtils.smoothstep(f,4.12,4.92))
@@ -127,9 +135,9 @@ export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
   const anchorX=.5+(at(3)-.5)*(1-.52*mobile)
   const anchorY=at(4)+.1*mobile*travel
   const targetX=(anchorX-.5)*size.width,targetY=(.5-anchorY)*size.height
-  parallax.lerp(pointer,1-Math.exp(-6*dt))
-  const yaw=-at(5)+(reduce?0:parallax.x*.031)
-  const pitch=at(6)+(reduce?0:parallax.y*.024)
+  parallax.lerp(pointer,1-Math.exp(-3.8*dt))
+  const yaw=-at(5)+parallax.x*.07
+  const pitch=at(6)+parallax.y*.063
   const model=mesh.current!
   model.scale.setScalar(scale*1254)
   uniforms.turn.value=Math.min(1,Math.abs(yaw)+Math.abs(pitch))
@@ -140,11 +148,13 @@ export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
   model.position.y+=targetY
   model.position.y=Math.min(model.position.y,scale*(625+88*travel)*Math.cos(pitch)-size.height*.5)
   const gaze=uniforms.gaze.value
-  const dx=pointer.x*size.width*.5-(model.position.x+scale*(9+222*Math.sin(yaw)))
-  const dy=-pointer.y*size.height*.5+model.position.y+scale*(211-222*Math.sin(pitch))
-  gaze.x=T.MathUtils.damp(gaze.x,Math.tanh(dx/240),17,dt)
-  gaze.y=T.MathUtils.damp(gaze.y,Math.tanh(dy/180),17,dt)
-  uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,state.active&&!reduce?1:0,25,dt)
+  // Project the center between both eyes after the orbit and tilt.
+  const eye=state.eye.set(9,211,222).applyQuaternion(model.quaternion).multiplyScalar(scale).add(model.position)
+  const dx=pointer.x*size.width*.5-eye.x
+  const dy=-pointer.y*size.height*.5+eye.y
+  gaze.x=T.MathUtils.damp(gaze.x,Math.tanh(dx/(size.width*.211)),17,dt)
+  gaze.y=T.MathUtils.damp(gaze.y,Math.tanh(dy/(size.height*.29)),17,dt)
+  uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,state.active&&!paused?1:0,25,dt)
  })
  return <group ref={mesh}>
   {parts.map(part=><mesh key={part.uuid} name={part.name} geometry={part.geometry} material={material}/>)}

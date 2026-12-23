@@ -2,16 +2,16 @@ import {useEffect,useRef} from 'react'
 import {cameraTrack} from './cameraTrack'
 
 // Same front portrait and scroll framing for browsers without WebGL.
-export default function PortraitFallback(){
+export default function PortraitFallback({paused}:{paused:boolean}){
  const ref=useRef<HTMLDivElement>(null)
  useEffect(()=>{
   const layer=ref.current!
-  const media=matchMedia('(prefers-reduced-motion: reduce)')
+  if(paused && layer.style.transform) return
   const entries=Array.from(document.querySelectorAll('.tl-entry'))
   const gallery=document.querySelector('.wk-gallery')
   const eyes=layer.querySelector('svg')!
   const move=(e:PointerEvent)=>{
-   if(media.matches||e.pointerType==='touch')return
+   if(paused||e.pointerType==='touch')return
    const rect=layer.getBoundingClientRect()
    const dx=23*Math.tanh((e.clientX-rect.left-rect.width*.506)/240)
    const dy=12*Math.tanh((e.clientY-rect.top-rect.height*.332)/180)
@@ -28,7 +28,7 @@ export default function PortraitFallback(){
    const stops=[0,...entries.map(e=>e.getBoundingClientRect().top+scrollY-innerHeight*.3),end,end+innerWidth]
    let i=0
    while(i<stops.length-2 && scrollY>stops[i+1])i++
-   const f=media.matches?0:i+Math.min(1,Math.max(0,scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]))
+   const f=paused?0:i+Math.min(1,Math.max(0,scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]))
    const at=cameraTrack(f)
    const mobile=innerWidth/innerHeight<.8
    const start=Math.max(0,Math.min(1,(.48-f)/.19))
@@ -40,10 +40,11 @@ export default function PortraitFallback(){
   }
   function update(){if(!frame)frame=requestAnimationFrame(render)}
   render()
+  if(paused) return ()=>{window.removeEventListener('pointermove',move);document.removeEventListener('pointerleave',reset)}
   window.addEventListener('scroll',update,{passive:true})
   window.addEventListener('resize',update)
   return ()=>{window.removeEventListener("pointermove",move);document.removeEventListener("pointerleave",reset);cancelAnimationFrame(frame);window.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
- },[])
+ },[paused])
  return <div ref={ref} style={{width:1254,height:1254,transformOrigin:'0 0',transition:'transform .2s ease-out'}}>
    <img src="./avatar.png" width="1254" height="1254" alt=""/>
    <svg viewBox="0 0 1254 1254" style={{position:'absolute',inset:0,opacity:0,transition:'opacity .1s'}}>
