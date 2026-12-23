@@ -62,6 +62,7 @@ function LangToggle({ lang, onToggle }: { lang: Lang; onToggle: () => void }) {
 }
 
 export default function App() {
+  const [ready,setReady]=useState(!hasGL)
   const [lang, setLang] = useState<Lang>('en')
   const { scrollY } = useScroll()
   // 作品区蒙层：以作品区顶部从视口底进入到视口中部的进度，驱动 3D 渐暗 + 模糊
@@ -89,18 +90,18 @@ export default function App() {
   return (
     <>
       {/* 加载遮罩：模型全部加载完成前覆盖全屏，完成后淡出 */}
-      <LoadingScreen />
+      <LoadingScreen ready={ready} />
 
       {/* 固定的 3D 背景 */}
       <div className={hasGL ? "scene-bg" : "scene-bg static"}>
         {hasGL && <Canvas
           dpr={[1, 1.25]}
           orthographic camera={{position:[0,0,5000],near:1,far:12000}}
-          gl={{ alpha: true, antialias: false, stencil: false, depth: true, powerPreference: "high-performance" }}
+          gl={{ alpha: true, antialias: true, stencil: false, depth: true, powerPreference: "high-performance" }}
         >
           <Suspense fallback={null}>
 
-            <Scene />
+            <Scene onReady={setReady} />
           </Suspense>
         </Canvas>} {!hasGL && <PortraitFallback />}
       </div>

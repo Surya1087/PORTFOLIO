@@ -3,52 +3,22 @@ import {useEffect, useMemo, useRef} from 'react'
 import {useFrame, useLoader} from '@react-three/fiber'
 import * as T from 'three'
 
-// The source PNG is projected onto a relief in its native pixel coordinates.
-// At zero rotation the projection precisely reconstructs the front portrait.
-function relief(){
- const g=new T.PlaneGeometry(1254,1254,192,192)
- const pos=g.attributes.position
- for(let i=0;i<pos.count;i++){
-  const x=pos.getX(i),y=627-pos.getY(i)
-  const bump=(cx:number,cy:number,w:number,h:number)=>Math.exp(-(((x-cx)/w)**2+((y-cy)/h)**2))
-  const section=(cx:number,cy:number,w:number,h:number)=>{
-   const r=((x-cx)/w)**2+((y-cy)/h)**2
-   return Math.pow(Math.max(0,1-r),1.35)
-  }
-  const skull=section(5,401,280,414)
-  const nose=34*bump(7,467,49,110)+50*bump(8,527,64,41)
-  const cheeks=28*(bump(-118,528,91,90)+bump(120,528,91,90))
-  const chin=64*section(12,690,173,125)
-  const hair=62*section(-1,197,302,182)
-  const body=75*section(0,1290,559,333)+40*section(2,876,125,230)
-  pos.setZ(i,153*skull+nose+cheeks+chin+hair+body)
- }
- // Extend the textured sage backdrop beyond the square without stretching the face.
- for(let j=0;j<=192;j++){
-  pos.setX(j*193,-16000);pos.setX(j*193+192,16000)
- }
- for(let j=0;j<=192;j++)pos.setY(j,16000)
- return g
-}
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 const fragment=`
  uniform sampler2D photo;
  uniform vec2 gaze;
  uniform float tracking;
+ uniform float turn;
  varying vec2 source;
+ varying vec3 light;
+ varying vec3 tint;
  vec3 pixel(vec2 p){
-   return texture2D(photo,vec2(p.x,1254.-p.y)/1254.).rgb;
+   return texture2D(photo,p/1254.).rgb;
  }
  void main(){
    vec2 p=source;
-   vec2 backdrop=p;
-   if(p.x<0.) backdrop.x=abs(mod(p.x+93.,186.)-93.);
-   if(p.x>1254.) backdrop.x=1254.-abs(mod(p.x-1254.+93.,186.)-93.);
-   if(p.y<0.) {
-     backdrop.y=abs(mod(p.y+13.,26.)-13.);
-     backdrop.x+=min(-p.y*.055,3.);
-   }
-   vec3 rgb=pixel(backdrop);
+   vec3 rgb=(p.x==0. && p.y==0.)?vec3(1.):pixel(p);
    if(tracking>.001 && p.y>380. && p.y<448. && p.x>480. && p.x<794.){
      bool left=p.x<631.;
      vec2 eye=left?vec2(535.,416.):vec2(739.,416.);
@@ -60,7 +30,7 @@ const fragment=`
      float inside=smoothstep(0.,3.,min(q.y-top,bottom-q.y))*step(abs(u),1.);
      vec2 original=left?vec2(540.,435.):vec2(734.,436.);
      vec2 center=eye+vec2(gaze.x*24.+(left?3.:-3.),gaze.y*13.+2.);
-     vec2 delta=p-center;
+     vec2 delta=(p-center)*vec2(1.+turn*.11,1.);
      // Sample the original clay grain from the clear upper part of the sclera.
      vec3 white=pixel(eye+vec2(q.x*.55,-15.+q.y*.25));
      white*=1.-.22*pow(abs(u),2.)-.15*smoothstep(0.,28.,q.y);
@@ -70,17 +40,37 @@ const fragment=`
      vec3 moved=mix(white,iris,1.-smoothstep(18.,20.5,length(delta)));
      rgb=mix(rgb,moved,inside*tracking);
    }
-   gl_FragColor=vec4(rgb,1.);
+   gl_FragColor=vec4(rgb*tint*light,1.);
    #include <colorspace_fragment>
  }
 `
 
-export default function Scene(){
- const mesh=useRef<T.Mesh>(null)
- const photo=useLoader(T.TextureLoader,'./avatar.png')
- photo.colorSpace=T.SRGBColorSpace
- const geometry=useMemo(relief,[])
- const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0}}),[photo])
+export default function Scene({onReady}:{onReady:(value:boolean)=>void}){
+ useEffect(()=>{onReady(true)},[onReady])
+ const mesh=useRef<T.Group>(null)
+ const {scene}=useLoader(GLTFLoader,'./Surya.glb')
+ const parts=useMemo(()=>{
+  const list:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>[]=[]
+  scene.traverse(child=>{if(child instanceof T.Mesh)list.push(child)})
+  return list
+ },[scene])
+ const photo=parts.find(p=>p.material.map)?.material.map
+ const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0},turn:{value:0}}),[photo])
+ const material=useMemo(()=>new T.ShaderMaterial({uniforms,vertexColors:true,fragmentShader:fragment,vertexShader:`
+  varying vec2 source;
+  varying vec3 tint;
+  varying vec3 light;
+  uniform float turn;
+  void main(){
+   source=uv*1254.;
+   tint=color;
+   vec3 n=normalize(normalMatrix*normal);
+   float key=max(0.,dot(n,normalize(vec3(.55,.61,.62))));
+   float rim=pow(1.-abs(n.z),3.);
+   light=mix(vec3(1.),vec3(.67+.49*key)+rim*vec3(.18,.23,.29),turn);
+   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  }
+ `}),[uniforms])
  const state=useMemo(()=>({
   pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0],reduce:false,active:false
  }),[])
@@ -141,27 +131,22 @@ export default function Scene(){
   const yaw=-at(5)+(reduce?0:parallax.x*.031)
   const pitch=at(6)+(reduce?0:parallax.y*.024)
   const model=mesh.current!
-  model.scale.setScalar(scale)
+  model.scale.setScalar(scale*1254)
+  uniforms.turn.value=Math.min(1,Math.abs(yaw)+Math.abs(pitch))
   model.rotation.set(pitch,yaw,0)
-  const z=152*travel
+  const z=at(7)
   model.position.set(at(0)-627,627-at(1),z).applyQuaternion(model.quaternion).multiplyScalar(-scale)
   model.position.x+=targetX
   model.position.y+=targetY
-  model.position.y=Math.min(model.position.y,scale*625*Math.cos(pitch)-size.height*.5)
+  model.position.y=Math.min(model.position.y,scale*(625+88*travel)*Math.cos(pitch)-size.height*.5)
   const gaze=uniforms.gaze.value
-  const dx=pointer.x*size.width*.5-(model.position.x+scale*(9+153*Math.sin(yaw)))
-  const dy=-pointer.y*size.height*.5+model.position.y+scale*(211-153*Math.sin(pitch))
+  const dx=pointer.x*size.width*.5-(model.position.x+scale*(9+222*Math.sin(yaw)))
+  const dy=-pointer.y*size.height*.5+model.position.y+scale*(211-222*Math.sin(pitch))
   gaze.x=T.MathUtils.damp(gaze.x,Math.tanh(dx/240),17,dt)
   gaze.y=T.MathUtils.damp(gaze.y,Math.tanh(dy/180),17,dt)
   uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,state.active&&!reduce?1:0,25,dt)
  })
- return <mesh ref={mesh} geometry={geometry} frustumCulled={false}>
-  <shaderMaterial uniforms={uniforms} fragmentShader={fragment} vertexShader={`
-    varying vec2 source;
-    void main(){
-     source=vec2(position.x+627.,627.-position.y);
-     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-    }
-  `}/>
- </mesh>
+ return <group ref={mesh}>
+  {parts.map(part=><mesh key={part.uuid} name={part.name} geometry={part.geometry} material={material}/>)}
+ </group>
 }
