@@ -1,3 +1,4 @@
+import PortraitFallback from './scene/PortraitFallback'
 import { Suspense, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { motion, useScroll, useTransform, type MotionValue } from 'framer-motion'
@@ -30,14 +31,8 @@ const COPY = {
 
 function Hero({ lang, cueOpacity }: { lang: Lang; cueOpacity: MotionValue<number> }) {
   const { title, paragraphs } = COPY[lang]
-  const aboutRef = useRef(null)
-  // 触发起点提前：about 顶部位于视口 60% 处即开始（offset[0] 进度 0），到达顶部为进度 1
-  const { scrollYProgress } = useScroll({
-    target: aboutRef,
-    offset: ['start 0.6', 'start start'],
-  })
-  // 透明度在 about 顶部升到约 30vh 时归 0：起点 60%→进度 p 时顶部在 0.6×(1−p)，
-  // 令 =0.3 解得 p=0.5，故 opacity 区间 [0, 0.5]
+  const {scrollY} = useScroll()
+  const scrollYProgress = useTransform(scrollY, y => Math.min(1, Math.max(0, y / (innerHeight * .65))))
   const blur = useTransform(scrollYProgress, [0, 0.5], ['blur(0px)', 'blur(16px)'])
   const opacity = useTransform(scrollYProgress, [0, 0.5], [1, 0])
   // 视差：标题上升更快、字距随滚动拉开；正文上升慢一点
@@ -49,7 +44,6 @@ function Hero({ lang, cueOpacity }: { lang: Lang; cueOpacity: MotionValue<number
       <motion.div
         className="about"
         lang={lang}
-        ref={aboutRef}
         style={{ filter: blur, opacity }}
       >
         {/* 入场动画放内层，避免其 fill 锁住 opacity 覆盖外层滚动 opacity */}
@@ -97,7 +91,7 @@ export default function App() {
     ['rgba(8, 11, 18, 0)', 'rgba(8, 11, 18, 0.41)'] // 压暗减半（原 0.82）
   )
   // 滚动渐暗：离开首屏后压暗 3D 场景，保证履历文字可读
-  const scrimOpacity = useTransform(scrollY, [0, 520], [0, 0.82])
+  const scrimOpacity = useTransform(scrollY, [0, 520], [0, 0.58])
   // 首屏滚动提示随之淡出
   const cueOpacity = useTransform(scrollY, [0, 160], [1, 0])
   // 首屏底部渐变底色：开始滑动后淡出
@@ -117,14 +111,14 @@ export default function App() {
         {hasGL && <Canvas
           shadows={{ type: THREE.PCFShadowMap }}
           dpr={[1, 1.5]}
-          camera={{ position: [0, 5, 19], fov: 39, near: 0.1, far: 500 }}
+          camera={{ position: [0, 5, 19], fov: 24, near: 0.1, far: 45 }}
           gl={{ alpha: true, antialias: true, stencil: false, depth: true, toneMapping: THREE.ACESFilmicToneMapping }}
         >
           <Suspense fallback={null}>
             <Backdrop />
             <Scene />
           </Suspense>
-        </Canvas>}
+        </Canvas>} {!hasGL && <PortraitFallback />}
       </div>
 
       {/* 滚动渐暗蒙层 */}
@@ -148,6 +142,10 @@ export default function App() {
       /> */}
 
       {/* 中英切换暂时隐藏，默认中文 */}
+      <a className="resume-download" download="Surya_Pratap_Singh_AI_ML.pdf" href="./Surya_Pratap_Singh_AI_ML.pdf">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        {lang==='en'?'Résumé':'下载简历'}
+      </a>
       <LangToggle lang={lang} onToggle={() => setLang((l) => (l === 'en' ? 'zh' : 'en'))} />
       <a className="github-link" href="https://github.com/Surya1087" aria-label="GitHub" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1a11 11 0 0 0-3.5 21.43c.55.1.75-.24.75-.53v-2.05c-3.07.67-3.71-1.3-3.71-1.3-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.68 2.58 1.19 3.21.91.1-.71.38-1.19.7-1.46-2.45-.28-5.02-1.23-5.02-5.45 0-1.2.43-2.19 1.14-2.96-.12-.28-.5-1.4.1-2.92 0 0 .93-.3 3.03 1.13a10.6 10.6 0 0 1 5.5 0c2.1-1.43 3.03-1.13 3.03-1.13.6 1.52.22 2.64.1 2.92.71.77 1.14 1.76 1.14 2.96 0 4.23-2.58 5.16-5.03 5.44.4.34.75 1.02.75 2.05v3c0 .3.2.64.76.53A11 11 0 0 0 12 1"/></svg></a>
 

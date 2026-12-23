@@ -1552,3 +1552,10 @@ canvas {
 .wk-card-cover:hover img{transform:scale(1.05)}
 body:has(.wk-detail) :is(.github-link,.lang-toggle){visibility:hidden}
 @media(max-width:600px){.hm-tl{max-width:47vw;letter-spacing:.15em}.hm-tr{top:81px}.about-body{line-height:1.32}}
+.resume-download{position:fixed;top:16px;right:128px;z-index:110;height:32px;padding:0 13px;display:flex;align-items:center;gap:6px;color:var(--ink);font:500 13px 'Helvetica Neue',sans-serif;background:#0c1018cd;border:1px solid var(--line);border-radius:999px;text-decoration:none;backdrop-filter:blur(10px)}
+.resume-download:hover{background:#141a26}
+body:has(.wk-detail) .resume-download{visibility:hidden}
+@media(max-width:600px){.hm-tl{top:60px;left:22px;max-width:48vw;font-size:8px}.hm-tr{top:62px;right:22px;font-size:8px}.resume-download{right:126px}}
+.scene-bg{background:linear-gradient(#a4b098,#d4cfb4)}
+.about-body{font-weight:600;text-shadow:0 1px 3px #191f20,0 0 8px #191f2099}
+@media(min-width:760px){.about-body{max-width:min(590px,72vw)}}
