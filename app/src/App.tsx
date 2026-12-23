@@ -2,25 +2,10 @@ import PortraitFallback from './scene/PortraitFallback'
 import { Suspense, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { motion, useScroll, useTransform, type MotionValue } from 'framer-motion'
-import * as THREE from 'three'
 import Scene from './scene/Scene'
-import NoiseOverlay from './ui/NoiseOverlay'
 import Resume from './ui/Resume'
 import Works from './ui/Works'
 import LoadingScreen from './ui/LoadingScreen'
-import { useStore } from './store'
-
-function Backdrop() {
-  // 点击空白处收起详情
-  const setActive = useStore((s) => s.setActive)
-  return (
-    <mesh position={[0, 0, -40]} onClick={() => setActive(null)}>
-      <planeGeometry args={[600, 300]} />
-      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-    </mesh>
-  )
-}
-
 type Lang = 'en' | 'zh'
 
 const hasGL = Boolean(document.createElement("canvas").getContext("webgl2"))
@@ -110,11 +95,11 @@ export default function App() {
       <div className={hasGL ? "scene-bg" : "scene-bg static"}>
         {hasGL && <Canvas
           dpr={[1, 1.25]}
-          camera={{ position: [0, 5, 19], fov: 24, near: 0.1, far: 45 }}
-          gl={{ alpha: true, antialias: false, stencil: false, depth: true, toneMapping: THREE.ACESFilmicToneMapping }}
+          orthographic camera={{position:[0,0,5000],near:1,far:12000}}
+          gl={{ alpha: true, antialias: false, stencil: false, depth: true, powerPreference: "high-performance" }}
         >
           <Suspense fallback={null}>
-            <Backdrop />
+
             <Scene />
           </Suspense>
         </Canvas>} {!hasGL && <PortraitFallback />}
@@ -165,7 +150,7 @@ export default function App() {
       </motion.div>
 
       {/* 全屏胶片噪点蒙层（multiply 混合） */}
-      {hasGL && <NoiseOverlay />}
+      
 
       {/* 可滚动内容 */}
       <main className="content">

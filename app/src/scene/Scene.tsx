@@ -1,106 +1,88 @@
-import {useEffect,useMemo,useRef} from 'react'
-import {useFrame} from '@react-three/fiber'
-import {EffectComposer, DepthOfField} from '@react-three/postprocessing'
-import type {DepthOfFieldEffect} from 'postprocessing'
+import {cameraTrack} from './cameraTrack'
+import {useEffect, useMemo, useRef} from 'react'
+import {useFrame, useLoader} from '@react-three/fiber'
 import * as T from 'three'
 
-function portrait(){
- const bust=new T.Group(), head=new T.Group(),eyes:T.Group[]=[]
- bust.add(head)
- const skin='#b66b49', hair='#161922',shirt='#24272a'
- const sphere=new T.SphereGeometry(1,48,36)
- function oval(parent:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,angle=0){
-  const m=new T.Mesh(sphere,new T.MeshStandardMaterial({color:c,roughness:.68}))
-  m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.z=angle;parent.add(m);return m
+// The source PNG is projected onto a relief in its native pixel coordinates.
+// At zero rotation the projection precisely reconstructs the front portrait.
+function relief(){
+ const g=new T.PlaneGeometry(1254,1254,192,192)
+ const pos=g.attributes.position
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),y=627-pos.getY(i)
+  const bump=(cx:number,cy:number,w:number,h:number)=>Math.exp(-(((x-cx)/w)**2+((y-cy)/h)**2))
+  const section=(cx:number,cy:number,w:number,h:number)=>{
+   const r=((x-cx)/w)**2+((y-cy)/h)**2
+   return Math.pow(Math.max(0,1-r),1.35)
+  }
+  const skull=section(5,401,280,414)
+  const nose=34*bump(7,467,49,110)+50*bump(8,527,64,41)
+  const cheeks=28*(bump(-118,528,91,90)+bump(120,528,91,90))
+  const chin=64*section(12,690,173,125)
+  const hair=62*section(-1,197,302,182)
+  const body=75*section(0,1290,559,333)+40*section(2,876,125,230)
+  pos.setZ(i,153*skull+nose+cheeks+chin+hair+body)
  }
- function stroke(color:string,r:number,pts:number[][]){
-  const curve=new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p)))
-  head.add(new T.Mesh(new T.TubeGeometry(curve,32,r,12),new T.MeshStandardMaterial({color})))
+ // Extend the textured sage backdrop beyond the square without stretching the face.
+ for(let j=0;j<=192;j++){
+  pos.setX(j*193,-16000);pos.setX(j*193+192,16000)
  }
- function form(parent:T.Group,color:string,rows:number[][]){
-  const geo=new T.LatheGeometry(rows.map(([y,r])=>new T.Vector2(r,y)),96)
-  const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({color}))
-  mesh.scale.z=.86;parent.add(mesh);return mesh
- }
- form(head,skin,[[-1.16,0],[-1.14,.26],[-1.05,.44],[-.87,.61],[-.65,.74],[-.25,.86],[.25,.89],[.61,.84],[.94,.68],[1.14,.4],[1.22,0]])
- oval(bust,skin,0,-1.36,-.09,.35,.79,.34)
- form(bust,shirt,[[-4,1.8],[-2.55,1.72],[-2.22,1.64],[-2.01,1.51],[-1.87,1.34],[-1.61,.66],[-1.51,.42],[-1.5,.31]]).scale.z=.55
- oval(bust,'#16191c',0,-1.54,0,.53,.112,.36)
- oval(head,hair,0,.62,-.19,.966,.82,.94)
- for(const side of [-1,1]){
-  const x=side*.337
-  oval(head,skin,side*.866,-.18,-.015,.208,.337,.15,-side*.24)
-  oval(head,'#90412f',side*.92,-.18,.106,.105,.21,.052,-side*.24)
-  oval(head,hair,side*.804,.54,.092,.135,.56,.37,side*.08)
-  oval(head,'#874b33',x,.108,.675,.227,.192,.115)
-  oval(head,'#fff6e3',x,.103,.69,.218,.184,.14)
-  const iris=new T.Group();eyes.push(iris);head.add(iris);iris.position.set(x,.093,.829)
-  oval(iris,'#32221d',0,0,0,.097,.108,.025)
-  oval(iris,'#0e1016',0,0,.017,.061,.071,.019)
-  oval(iris,'white',-.028,.04,.037,.023,.023,.011)
-  stroke(hair,.049,[[side*.145,.405,.784],[side*.31,.465,.739],[side*.495,.44,.62],[side*.612,.374,.536]])
-  oval(head,'#75392d',side*.089,-.223,.93,.038,.023,.029)
- }
- oval(head,skin,0,-.077,.766,.126,.254,.14)
- oval(head,'#c27a59',0,-.168,.845,.168,.129,.145)
- oval(head,'#632d29',0,-.576,.646,.34,.143,.085)
- oval(head,'#ffefdd',0,-.55,.681,.303,.096,.057)
- stroke('#ac5644',.027,[[-.24,-.68,.628],[0,-.72,.66],[.24,-.68,.628]])
- for(let i=0;i<11;i++){
-  const x=(i-5)*.139
-  const lock=oval(head,i%2?'#1c2029':hair,x,1.055-.26*x*x,.63-.54*x*x,.173,.395+.091*Math.sin(i*2),.194,x<-.25?-.54:.55)
-  lock.rotation.x=-.41
- }
- return {bust,head,eyes}
+ for(let j=0;j<=192;j++)pos.setY(j,16000)
+ return g
 }
 
-// Scroll stop, aim point, yaw, pitch, view height and lateral framing.
-// The opening moves to screen right before the camera closes on the near eye.
-const shots=[
- [0,0,-.48,0,0,-.04,5.44,0],
- [.29,0,-.48,0,0,-.04,5.44,0],
- [.484,.02,-.175,.17,.306,-.108,3.35,-.531],
- [.582,.18,-.061,.48,.593,-.122,1.91,.014],
- [.72,.415,-.012,.713,.816,-.104,1.32,.474],
- [1.12,.415,-.012,.713,.816,-.104,1.32,.474],
- [1.85,.495,-.213,.626,1.264,.047,1.145,.411],
- [2.12,.495,-.213,.626,1.264,.047,1.145,.411],
- [2.49,.018,.073,.814,.008,.061,.931,.238],
- [2.86,-.391,-.038,.683,-.765,.362,1.135,.465],
- [3.12,-.391,-.038,.683,-.765,.362,1.135,.465],
- [3.86,-.451,-.119,.67,-.883,-.623,1.369,.493],
- [4.1,-.451,-.119,.67,-.883,-.623,1.369,.493],
- [4.54,-.26,-.29,.32,-.49,-.265,2.803,.499],
- [4.9,0,-.45,0,-.09,-.046,5.18,.36],
- [5.16,0,-.45,0,-.09,-.046,5.18,.36],
- [6,0,-.35,0,.32,.05,4.5,.43],
- [7,0,-.2,0,-.25,.04,3.8,.54]
-]
-// Monotone cubic interpolation preserves continuity without overshooting a pose.
-function cameraTrack(f:number){
- let j=0
- while(j<shots.length-2 && f>shots[j+1][0]) j++
- const start=shots[j],end=shots[j+1],span=end[0]-start[0],u=T.MathUtils.clamp((f-start[0])/span,0,1)
- return (col:number)=>{
-  const k=col+1
-  const value=(n:number)=>k===6?Math.log(shots[n][k]):shots[n][k]
-  function slope(n:number){
-   if(n===0||n===shots.length-1)return 0
-   const a=(value(n)-value(n-1))/(shots[n][0]-shots[n-1][0])
-   const b=(value(n+1)-value(n))/(shots[n+1][0]-shots[n][0])
-   return a*b<=0?0:2*a*b/(a+b)
-  }
-  const v=T.MathUtils.lerp(value(j),value(j+1),u*u*(3-2*u))+span*u*(1-u)*((1-u)*slope(j)-u*slope(j+1))
-  return k===6?Math.exp(v):v
+const fragment=`
+ uniform sampler2D photo;
+ uniform vec2 gaze;
+ uniform float tracking;
+ varying vec2 source;
+ vec3 pixel(vec2 p){
+   return texture2D(photo,vec2(p.x,1254.-p.y)/1254.).rgb;
  }
-}
+ void main(){
+   vec2 p=source;
+   vec2 backdrop=p;
+   if(p.x<0.) backdrop.x=abs(mod(p.x+93.,186.)-93.);
+   if(p.x>1254.) backdrop.x=1254.-abs(mod(p.x-1254.+93.,186.)-93.);
+   if(p.y<0.) {
+     backdrop.y=abs(mod(p.y+13.,26.)-13.);
+     backdrop.x+=min(-p.y*.055,3.);
+   }
+   vec3 rgb=pixel(backdrop);
+   if(tracking>.001 && p.y>380. && p.y<448. && p.x>480. && p.x<794.){
+     bool left=p.x<631.;
+     vec2 eye=left?vec2(535.,416.):vec2(739.,416.);
+     vec2 q=p-eye;
+     float u=q.x/50.;
+     float h=sqrt(max(0.,1.-u*u));
+     float top=4.-36.*h;
+     float bottom=4.+24.*h;
+     float inside=smoothstep(0.,3.,min(q.y-top,bottom-q.y))*step(abs(u),1.);
+     vec2 original=left?vec2(540.,435.):vec2(734.,436.);
+     vec2 center=eye+vec2(gaze.x*24.+(left?3.:-3.),gaze.y*13.+2.);
+     vec2 delta=p-center;
+     // Sample the original clay grain from the clear upper part of the sclera.
+     vec3 white=pixel(eye+vec2(q.x*.55,-15.+q.y*.25));
+     white*=1.-.22*pow(abs(u),2.)-.15*smoothstep(0.,28.,q.y);
+     vec3 iris=pixel(original+vec2(delta.x,-abs(delta.y)));
+
+     iris=mix(iris,vec3(.009,.009,.008),.58*(1.-smoothstep(8.,11.,length(delta))));
+     vec3 moved=mix(white,iris,1.-smoothstep(18.,20.5,length(delta)));
+     rgb=mix(rgb,moved,inside*tracking);
+   }
+   gl_FragColor=vec4(rgb,1.);
+   #include <colorspace_fragment>
+ }
+`
 
 export default function Scene(){
- const {bust,eyes,head}=useMemo(portrait,[])
- const dof=useRef<DepthOfFieldEffect>(null)
+ const mesh=useRef<T.Mesh>(null)
+ const photo=useLoader(T.TextureLoader,'./avatar.png')
+ photo.colorSpace=T.SRGBColorSpace
+ const geometry=useMemo(relief,[])
+ const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0}}),[photo])
  const state=useMemo(()=>({
-  pointer:new T.Vector2(),parallax:new T.Vector2(),projected:new T.Vector3(),target:new T.Vector3(),
-  orbit:new T.Vector3(),offset:new T.Vector3(),progress:0,velocity:0,stops:[0],reduce:false,active:false
+  pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0],reduce:false,active:false
  }),[])
  useEffect(()=>{
   const entries=Array.from(document.querySelectorAll('.tl-entry'))
@@ -113,6 +95,7 @@ export default function Scene(){
    state.stops=[0,...entries.map(e=>top(e)-innerHeight*.3),end,end+innerWidth]
   }
   function move(e:PointerEvent){
+   if(e.pointerType==='touch')return
    state.active=true
    state.pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)
   }
@@ -133,8 +116,8 @@ export default function Scene(){
    document.removeEventListener('pointerleave',reset)
   }
  },[state])
- useFrame(({camera,size,clock},dt)=>{
-  const {stops,parallax,pointer,projected,target,orbit,offset,reduce}=state
+ useFrame(({size},dt)=>{
+  const {stops,parallax,pointer,reduce}=state
   const ratio=size.width/size.height
   let i=0
   while(i<stops.length-2 && scrollY>=stops[i+1])i++
@@ -147,40 +130,38 @@ export default function Scene(){
   state.velocity=(state.velocity-rate*impulse*step)*decay
   const f=reduce?0:T.MathUtils.clamp(state.progress,0,7)
   const at=cameraTrack(f)
-  const time=clock.elapsedTime
-  head.rotation.z=reduce?0:.03+.035*Math.sin(time*.88)
-  head.rotation.x=reduce?0:.035*Math.sin(time*1.2)-.065
-  parallax.lerp(pointer,1-Math.exp(-3.5*dt))
-  target.set(at(0),at(1),at(2))
-  const yaw=at(3)+(reduce?0:parallax.x*.078),pitch=at(4)+(reduce?0:parallax.y*.058)
-  const height=at(5)*Math.max(1,T.MathUtils.lerp(.59,.835,T.MathUtils.smoothstep(f,0,.94)*(1-T.MathUtils.smoothstep(f,4,5)))/ratio)
-  const dist=height/(2*Math.tan(T.MathUtils.degToRad(12)))
-  orbit.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
-  camera.position.copy(target).addScaledVector(orbit,dist)
-  camera.lookAt(target)
-  offset.set(1,0,0).applyQuaternion(camera.quaternion)
-  camera.position.addScaledVector(offset,at(6)*height*Math.min(ratio,1.94)*.5*(ratio<.85?.69:1))
-  camera.updateMatrixWorld()
-  if(dof.current){
-   dof.current.target?.copy(target)
-   dof.current.bokehScale=reduce?0:.08+3.05*T.MathUtils.smoothstep(5.2-height,0,3.3)
-  }
-  eyes.forEach((eye,i)=>{
-   eye.getWorldPosition(projected).project(camera)
-   const x=state.active?Math.tanh(2*(pointer.x-projected.x))*.086:0
-   const y=state.active?Math.tanh(2*(pointer.y-projected.y))*.059:0
-   eye.position.x=T.MathUtils.damp(eye.position.x,(i?1:-1)*.321+x,18,dt)
-   eye.position.y=T.MathUtils.damp(eye.position.y,.093+y,18,dt)
-  })
+  const mobile=1-T.MathUtils.smoothstep(ratio,.55,1.2)
+  const travel=T.MathUtils.smoothstep(f,.29,.75)*(1-T.MathUtils.smoothstep(f,4.12,4.92))
+  const zoom=at(2)*(1-.34*mobile*travel-(.047+.08*mobile)*(1-T.MathUtils.smoothstep(f,.29,.48)))
+  const scale=size.height*zoom/1254
+  const anchorX=.5+(at(3)-.5)*(1-.52*mobile)
+  const anchorY=at(4)+.1*mobile*travel
+  const targetX=(anchorX-.5)*size.width,targetY=(.5-anchorY)*size.height
+  parallax.lerp(pointer,1-Math.exp(-6*dt))
+  const yaw=-at(5)+(reduce?0:parallax.x*.031)
+  const pitch=at(6)+(reduce?0:parallax.y*.024)
+  const model=mesh.current!
+  model.scale.setScalar(scale)
+  model.rotation.set(pitch,yaw,0)
+  const z=152*travel
+  model.position.set(at(0)-627,627-at(1),z).applyQuaternion(model.quaternion).multiplyScalar(-scale)
+  model.position.x+=targetX
+  model.position.y+=targetY
+  model.position.y=Math.min(model.position.y,scale*625*Math.cos(pitch)-size.height*.5)
+  const gaze=uniforms.gaze.value
+  const dx=pointer.x*size.width*.5-(model.position.x+scale*(9+153*Math.sin(yaw)))
+  const dy=-pointer.y*size.height*.5+model.position.y+scale*(211-153*Math.sin(pitch))
+  gaze.x=T.MathUtils.damp(gaze.x,Math.tanh(dx/240),17,dt)
+  gaze.y=T.MathUtils.damp(gaze.y,Math.tanh(dy/180),17,dt)
+  uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,state.active&&!reduce?1:0,25,dt)
  })
- return <>
-  <hemisphereLight args={['#fff4ec','#be9181',1.46]}/>
-  <directionalLight position={[4,4,5]} intensity={2.45} color="#ffe1c8"/>
-  <directionalLight position={[-4,2,-2]} intensity={3.6} color="#95ceff"/>
-  <directionalLight position={[4,0,-3]} intensity={4} color="#ffcc98"/>
-  <primitive object={bust}/>
-  <EffectComposer multisampling={0}>
-    <DepthOfField ref={dof} target={[0,0,0]} worldFocusRange={.09} height={300} bokehScale={2}/>
-  </EffectComposer>
- </>
+ return <mesh ref={mesh} geometry={geometry} frustumCulled={false}>
+  <shaderMaterial uniforms={uniforms} fragmentShader={fragment} vertexShader={`
+    varying vec2 source;
+    void main(){
+     source=vec2(position.x+627.,627.-position.y);
+     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }
+  `}/>
+ </mesh>
 }

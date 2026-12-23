@@ -1545,7 +1545,7 @@ canvas {
 .glass-rail{background:#0a0e1660}
 @media(max-width:760px){.glass-rail{width:100%;mask:none;-webkit-mask:none;background:#0a0e1680}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.about-intro{animation:none}}
-.scene-bg.static{background:url('/portrait.jpg') center/cover}
+.scene-bg.static{overflow:hidden}
 .hero-meta,.hero-meta .hm-name{color:#fff;text-shadow:0 1px 4px #101510}
 .wk-card-cover{cursor:pointer}
 .wk-card-cover img{transition:transform .3s}
@@ -1556,6 +1556,12 @@ body:has(.wk-detail) :is(.github-link,.lang-toggle){visibility:hidden}
 .resume-download:hover{background:#141a26}
 body:has(.wk-detail) .resume-download{visibility:hidden}
 @media(max-width:600px){.hm-tl{top:60px;left:22px;max-width:48vw;font-size:8px}.hm-tr{top:62px;right:22px;font-size:8px}.resume-download{right:126px}}
-.scene-bg{background:linear-gradient(#a4b098,#d4cfb4)}
+.scene-bg{background:#a7af92}
 .about-body{font-weight:600;text-shadow:0 1px 3px #191f20,0 0 8px #191f2099}
 @media(min-width:760px){.about-body{max-width:min(590px,72vw)}}
+
+.scene-bg::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent 56%,rgba(11,15,21,.33) 84%,rgba(11,15,21,.19))}
+.scene-bg.static img{
+  mask-image:linear-gradient(to bottom,transparent,#000 1.55%),linear-gradient(to right,transparent,#000 7%,#000 93%,transparent);
+  mask-composite:intersect;
+}

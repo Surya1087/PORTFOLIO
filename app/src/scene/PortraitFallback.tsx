@@ -1,53 +1,61 @@
-import { useEffect, useRef } from 'react'
+import {useEffect,useRef} from 'react'
+import {cameraTrack} from './cameraTrack'
 
-// Coordinates match the 1280 × 800 still rendered from the opening camera.
-export default function PortraitFallback() {
-  const ref = useRef<SVGSVGElement>(null)
-  useEffect(() => {
-    const svg = ref.current!
-    const pupils = svg.querySelectorAll<SVGGElement>('.pupil')
-    function follow(event: PointerEvent) {
-      const matrix = svg.getScreenCTM()
-      if (!matrix) return
-      const pt = new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse())
-      pupils.forEach((pupil,i) => {
-        const x = 10 * Math.tanh((pt.x - (i ? 693 : 586)) / 270)
-        const y = 4 * Math.tanh((pt.y - 298) / 185)
-        pupil.style.transform = 'translate(' + x + 'px,' + y + 'px)'
-      })
-    }
-    function reset() { pupils.forEach(p => {p.style.transform = ''}) }
-    const layer=svg.parentElement!
-    const motion=matchMedia('(prefers-reduced-motion: reduce)')
-    function reframe(){
-      const y=window.scrollY/innerHeight
-      const t=Math.min(1,Math.max(0,(y-.21)/.88))
-      const zoom=motion.matches?1:1+t*(1.24+.25*Math.sin(y*2.2))
-      const x=motion.matches?0:Math.sin(Math.PI*t*2)*.105-t*.125
-      layer.style.transformOrigin='50% 39%'
-      layer.style.transform='translateX('+x*100+'vw) scale('+zoom+')'
-    }
-    layer.style.transition='transform .24s ease-out'
-    reframe()
-    window.addEventListener('scroll',reframe,{passive:true})
-    window.addEventListener('pointermove',follow)
-    window.addEventListener('blur',reset)
-    document.addEventListener('pointerleave',reset)
-    return () => {
-      window.removeEventListener('scroll',reframe)
-      window.removeEventListener('pointermove',follow)
-      window.removeEventListener('blur',reset)
-      document.removeEventListener('pointerleave',reset)
-    }
-  },[])
-  return <svg ref={ref} viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" aria-hidden="true">
-    <defs><radialGradient id="ivory" cy="25%" r="78%"><stop stopColor="#fffbe7"/><stop offset=".68" stopColor="#f2e3ce"/><stop offset="1" stopColor="#b18d73"/></radialGradient></defs>
-    {[586,693].map((x,i)=><g key={x} transform={'translate('+x+' '+(i?295:301)+')'}>
-      <ellipse rx="31" ry="26" fill="url(#ivory)"/>
-      <g className="pupil" style={{transition:'transform 95ms ease-out'}}>
-        <circle r="15" fill="#32221d"/><circle r="9.1" fill="#161619"/>
-        <circle cx="-3" cy="-4" r="2.6" fill="white"/>
-      </g>
-    </g>)}
-  </svg>
+// Same front portrait and scroll framing for browsers without WebGL.
+export default function PortraitFallback(){
+ const ref=useRef<HTMLDivElement>(null)
+ useEffect(()=>{
+  const layer=ref.current!
+  const media=matchMedia('(prefers-reduced-motion: reduce)')
+  const entries=Array.from(document.querySelectorAll('.tl-entry'))
+  const gallery=document.querySelector('.wk-gallery')
+  const eyes=layer.querySelector('svg')!
+  const move=(e:PointerEvent)=>{
+   if(media.matches||e.pointerType==='touch')return
+   const rect=layer.getBoundingClientRect()
+   const dx=23*Math.tanh((e.clientX-rect.left-rect.width*.506)/240)
+   const dy=12*Math.tanh((e.clientY-rect.top-rect.height*.332)/180)
+   eyes.style.opacity='1'
+   eyes.querySelectorAll('circle').forEach(p=>p.style.transform='translate('+dx+'px,'+dy+'px)')
+  }
+  const reset=()=>{eyes.style.opacity='0'}
+  window.addEventListener('pointermove',move)
+  document.addEventListener('pointerleave',reset)
+  let frame=0
+  function render(){
+   frame=0
+   const end=gallery?gallery.getBoundingClientRect().top+scrollY:document.body.scrollHeight
+   const stops=[0,...entries.map(e=>e.getBoundingClientRect().top+scrollY-innerHeight*.3),end,end+innerWidth]
+   let i=0
+   while(i<stops.length-2 && scrollY>stops[i+1])i++
+   const f=media.matches?0:i+Math.min(1,Math.max(0,scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]))
+   const at=cameraTrack(f)
+   const mobile=innerWidth/innerHeight<.8
+   const start=Math.max(0,Math.min(1,(.48-f)/.19))
+   const travel=Math.min(1,Math.max(0,(f-.29)/.46),Math.max(0,(4.92-f)/.8))
+   const side=innerHeight*at(2)*(1-start*(mobile?.127:.047)-(mobile?.34*travel:0))
+   const x=innerWidth*(.5+(at(3)-.5)*(mobile?.48:1))-side*at(0)/1254
+   const y=Math.max(innerHeight-side,innerHeight*at(4)-side*at(1)/1254)
+   layer.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+side/1254+')'
+  }
+  function update(){if(!frame)frame=requestAnimationFrame(render)}
+  render()
+  window.addEventListener('scroll',update,{passive:true})
+  window.addEventListener('resize',update)
+  return ()=>{window.removeEventListener("pointermove",move);document.removeEventListener("pointerleave",reset);cancelAnimationFrame(frame);window.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
+ },[])
+ return <div ref={ref} style={{width:1254,height:1254,transformOrigin:'0 0',transition:'transform .2s ease-out'}}>
+   <img src="./avatar.png" width="1254" height="1254" alt=""/>
+   <svg viewBox="0 0 1254 1254" style={{position:'absolute',inset:0,opacity:0,transition:'opacity .1s'}}>
+    <defs>
+     <radialGradient id="sclera" cy=".37" r=".69"><stop stopColor="#f3e6d1"/><stop offset="1" stopColor="#9b8e79"/></radialGradient>
+     <clipPath id="lids"><path d="M485 419 Q494 383 535 383 Q577 385 584 421 C582 448 494 454 485 419 M690 421 Q694 384 738 385 Q778 385 789 419 C782 451 694 449 690 421"/></clipPath>
+    </defs>
+    <g clipPath="url(#lids)">
+     {[535,739].map(x=><g key={x}><ellipse cx={x} cy="416" rx="53" ry="35" fill="url(#sclera)"/>
+      <circle cx={x} cy="417" r="20" fill="#302e2a" style={{transition:'transform .09s'}}/>
+      <circle cx={x} cy="417" r="10" fill="#151513" style={{transition:'transform .09s'}}/></g>)}
+    </g>
+   </svg>
+ </div>
 }
