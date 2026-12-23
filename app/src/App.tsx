@@ -109,10 +109,9 @@ export default function App() {
       {/* 固定的 3D 背景 */}
       <div className={hasGL ? "scene-bg" : "scene-bg static"}>
         {hasGL && <Canvas
-          shadows={{ type: THREE.PCFShadowMap }}
-          dpr={[1, 1.5]}
+          dpr={[1, 1.25]}
           camera={{ position: [0, 5, 19], fov: 24, near: 0.1, far: 45 }}
-          gl={{ alpha: true, antialias: true, stencil: false, depth: true, toneMapping: THREE.ACESFilmicToneMapping }}
+          gl={{ alpha: true, antialias: false, stencil: false, depth: true, toneMapping: THREE.ACESFilmicToneMapping }}
         >
           <Suspense fallback={null}>
             <Backdrop />

@@ -11,8 +11,8 @@ export default function PortraitFallback() {
       if (!matrix) return
       const pt = new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse())
       pupils.forEach((pupil,i) => {
-        const x = 15 * Math.tanh((pt.x - (i ? 696 : 584)) / 270)
-        const y = 8 * Math.tanh((pt.y - 293) / 185)
+        const x = 13 * Math.tanh((pt.x - (i ? 695 : 583)) / 270)
+        const y = 7 * Math.tanh((pt.y - 293) / 185)
         pupil.style.transform = 'translate(' + x + 'px,' + y + 'px)'
       })
     }
@@ -28,11 +28,11 @@ export default function PortraitFallback() {
   },[])
   return <svg ref={ref} viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" aria-hidden="true">
     <defs><radialGradient id="ivory" cy="25%" r="78%"><stop stopColor="#fffbe7"/><stop offset=".68" stopColor="#f2e3ce"/><stop offset="1" stopColor="#b18d73"/></radialGradient></defs>
-    {[584,696].map(x=><g key={x} transform={'translate('+x+' 293)'}>
-      <ellipse rx="27" ry="18.5" fill="url(#ivory)"/>
+    {[583,695].map((x,i)=><g key={x} transform={'translate('+x+' '+(i?293:297)+')'}>
+      <ellipse rx="29" ry="22" fill="url(#ivory)"/>
       <g className="pupil" style={{transition:'transform 95ms ease-out'}}>
-        <circle r="9.8" fill="#453932"/><circle r="6.5" fill="#161619"/>
-        <circle cx="-3" cy="-4" r="1.9" fill="white"/>
+        <circle r="13.6" fill="#563622"/><circle r="9.1" fill="#161619"/>
+        <circle cx="-3" cy="-4" r="2.6" fill="white"/>
       </g>
     </g>)}
   </svg>
