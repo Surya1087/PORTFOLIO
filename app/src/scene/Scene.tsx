@@ -7,6 +7,18 @@ import * as T from 'three'
 
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import portraitUrl from '../generated/portrait.glb?url'
+
+// Keep the original GLB as a compatibility path for browsers without a decoder.
+class PortraitLoader extends GLTFLoader {
+ override load(...[url, done, progress, fail]:Parameters<GLTFLoader['load']>){
+  const original=()=>super.load('./Surya.glb',done,progress,fail)
+  if(!MeshoptDecoder.supported)return original()
+  this.setMeshoptDecoder(MeshoptDecoder)
+  return super.load(url,done,progress,original)
+ }
+}
 
 const fragment=`
  uniform sampler2D photo;
@@ -56,7 +68,7 @@ const fragment=`
 export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onReady:(value:boolean)=>void}){
  useEffect(()=>{onReady(true)},[onReady])
  const mesh=useRef<T.Group>(null)
- const {scene}=useLoader(GLTFLoader,'./Surya.glb')
+ const {scene}=useLoader(PortraitLoader,portraitUrl)
  const parts=useMemo(()=>{
   const list:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>[]=[]
   scene.traverse(child=>{if(child instanceof T.Mesh)list.push(child)})

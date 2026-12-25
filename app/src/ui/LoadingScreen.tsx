@@ -4,8 +4,8 @@ export default function LoadingScreen({ready}:{ready:boolean}) {
   const [hiding, setHiding]=useState(false)
   const [removed, setRemoved]=useState(false)
   useEffect(()=>{
-    const timeout=setTimeout(()=>setHiding(true),ready?120:8000)
-    const remove=setTimeout(()=>setRemoved(true),ready?825:8705)
+    const timeout=setTimeout(()=>setHiding(true),ready?0:8000)
+    const remove=setTimeout(()=>setRemoved(true),ready?350:8350)
     return ()=>{clearTimeout(timeout); clearTimeout(remove)}
   },[ready])
 
