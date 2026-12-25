@@ -98,6 +98,7 @@ export default function App() {
       {/* 固定的 3D 背景 */}
       <div className={hasGL ? "scene-bg" : "scene-bg static"}>
         {hasGL && <Canvas
+          frameloop="demand"
           dpr={[1, 1.25]}
           orthographic camera={{position:[0,0,5000],near:1,far:12000}}
           gl={{ alpha: true, antialias: true, stencil: false, depth: true, powerPreference: "high-performance" }}

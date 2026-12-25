@@ -56,7 +56,7 @@ export function usePortraitFocus() {
       fragmentShader: lens,
     })
     return {
-      target, uniforms, material, quad: new FullScreenQuad(material),
+      target, uniforms, material, primed: false, quad: new FullScreenQuad(material),
       background: new T.Color('#a7af92'),
       // X is focal offset in model units, Y is the half-width of the sharp
       // region, Z is the maximum lens radius as a fraction of viewport height.
@@ -70,9 +70,11 @@ export function usePortraitFocus() {
     pass.material.dispose()
   }, [pass])
 
-  useFrame(({ gl, scene, camera, size }) => {
+  useFrame(({ gl, scene, camera, size, invalidate }) => {
     const { target, uniforms, settings } = pass
-    if (settings.z === 0) {
+    // Run the lens once behind the loading screen. Otherwise the first
+    // swipe must allocate the target and compile both shader variants.
+    if (pass.primed && settings.z === 0) {
       gl.render(scene, camera)
       return
     }
@@ -90,6 +92,10 @@ export function usePortraitFocus() {
     scene.background = background
     gl.setRenderTarget(previous)
     pass.quad.render(gl)
+    if (!pass.primed) {
+      pass.primed = true
+      invalidate()
+    }
   }, 1)
   return pass.settings
 }

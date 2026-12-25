@@ -77,22 +77,27 @@ export function framing(f:number,width:number,height:number){
  return {at,zoom:zoom*(1-(landscape ? .105 : 0)*intro),x,y,portrait}
 }
 
-// Monotone cubic interpolation preserves continuity without overshooting a pose.
+// The same monotone cubic curve is sampled on every scroll frame. Compute
+// slopes and log-space zoom values only once, keeping the exact camera path.
+const isZoom=(k:number)=>k===3 || k===9
+const values=shots.map(row=>row.map((v,k)=>isZoom(k)?Math.log(v):v))
+const slopes=values.map((row,i)=>row.map((v,k)=>{
+ if(i===0 || i===values.length-1)return 0
+ const a=(v-values[i-1][k])/(row[0]-values[i-1][0])
+ const b=(values[i+1][k]-v)/(values[i+1][0]-row[0])
+ return a*b<=0?0:2*a*b/(a+b)
+}))
+
 export function cameraTrack(f:number){
  let j=0
- while(j<shots.length-2 && f>shots[j+1][0]) j++
- const start=shots[j],end=shots[j+1],span=end[0]-start[0],u=T.MathUtils.clamp((f-start[0])/span,0,1)
+ while(j<shots.length-2 && f>shots[j+1][0])j++
+ const span=shots[j+1][0]-shots[j][0]
+ const u=T.MathUtils.clamp((f-shots[j][0])/span,0,1)
+ const weight=u*u*(3-2*u),curve=span*u*(1-u)
  return (col:number)=>{
   const k=col+1
-  const value=(n:number)=>(k===3||k===9)?Math.log(shots[n][k]):shots[n][k]
-  function slope(n:number){
-   if(n===0||n===shots.length-1)return 0
-   const a=(value(n)-value(n-1))/(shots[n][0]-shots[n-1][0])
-   const b=(value(n+1)-value(n))/(shots[n+1][0]-shots[n][0])
-   return a*b<=0?0:2*a*b/(a+b)
-  }
-  const v=T.MathUtils.lerp(value(j),value(j+1),u*u*(3-2*u))+span*u*(1-u)*((1-u)*slope(j)-u*slope(j+1))
-  return (k===3||k===9)?Math.exp(v):v
+  const v=T.MathUtils.lerp(values[j][k],values[j+1][k],weight)
+   +curve*((1-u)*slopes[j][k]-u*slopes[j+1][k])
+  return isZoom(k)?Math.exp(v):v
  }
 }
-
