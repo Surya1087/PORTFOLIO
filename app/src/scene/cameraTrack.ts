@@ -1,22 +1,25 @@
 import * as T from 'three'
 
-// Timeline phase, portrait focus X/Y, zoom, screen X/Y, orbit, pitch, pivot Z,
-// followed by portrait viewport zoom and screen X/Y. Angles are in radians.
+// Phase, pivot X/Y, desktop zoom and anchor, yaw, pitch, pivot Z,
+// portrait zoom and anchor, focus depth, sharp range and blur radius / height.
+// The focus travels independently of the orbit pivot, from cheek to mouth
+// to the opposite eye. Keep full portraits in focus.
 const shots=[
- [0,627,627,.93,.5,.5,0,0,0, .835,.5,.5],
- [.22,627,627,.96,.544,.502,.06,-.012,35, .855,.55,.51],
- [.49,639,467,1.37,.76,.59,.36,-.082,173, 1.11,.78,.49],
- [.73,713,465,2.36,.477,.48,.68,-.092,213, 1.51,.63,.38],
- [1,757,480,3.22,.31,.427,.873,-.084,208, 1.91,.55,.291],
- [2,765,535,3.62,.345,.424,1.309,.048,196, 2.02,.646,.359],
- [2.5,645,548,4.88,.33,.49,.043,.053,268, 2.44,.50,.47],
- [3,517,469,3.45,.306,.436,-.741,.348,209, 1.97,.409,.267],
- [4,511,497,3.13,.274,.46,-.808,-.592,201, 1.89,.375,.282],
- [4.54,572,489,1.675,.302,.412,-.493,-.259,161, 1.23,.454,.34],
- [5,627,627,.994,.337,.518,-.073,-.081,0, .875,.50,.50],
- [5.52,627,627,1,.348,.516,1.12,-.024,0, .855,.345,.5],
- [6,627,627,.969,.34,.504,Math.PI,0,0, .845,.23,.5],
- [7,627,627,1.16,.14,.47,Math.PI+.33,.04,0, 1.04,.10,.47]
+ [0,627,627,.89,.5,.514,0,0,0, .838,.5,.52, 0,140,0],
+ [.22,627,627,.94,.54,.51,.06,-.012,35, .86,.61,.51, 0,125,0],
+ [.49,639,467,1.31,.747,.59,.36,-.082,173, 1.12,1.115,.49, 62,64,.005],
+ [.73,713,465,2.28,.445,.49,.68,-.092,213, 1.99,.716,.42, 22,27,.012],
+ [1,757,480,3.16,.265,.467,.94,-.084,208, 2.62,.645,.34, 14,4,.016],
+ [1.5,763,510,3.69,.32,.354,1.28,-.012,201, 2.92,.55,.317, 18,8,.015],
+ [2,765,535,4.1,.27,.292,1.56,.036,196, 3.32,.38,.216, 17,11,.016],
+ [2.5,655,581,9.35,.29,.555,.08,.053,256, 6.22,.385,.657, 6,9,.0165],
+ [3,517,469,3.80,.39,.34,-.93,.348,209, 2.89,.655,.283, 7,13,.0155],
+ [4,511,497,3.82,.398,.394,-.96,-.67,201, 2.85,.572,.323, 11,10,.017],
+ [4.54,572,489,1.739,.302,.412,-.493,-.259,161, 1.46,.39,.391, 47,52,.007],
+ [5,627,627,.99,.337,.557,-.073,-.081,0, .845,.5,.526, 0,138,0],
+ [5.52,627,627,1,.348,.58,1.285,-.024,0, .855,.22,.54, 0,130,0],
+ [6,627,627,.976,.333,.563,Math.PI,0,0, .845,-.07,.535, 0,132,0],
+ [7,627,627,1.16,.14,.47,Math.PI+.33,.04,0, 1.04,-.21,.47, 0,120,0]
 ]
 
 // Read layout only on resize or content changes, never inside the render loop.
@@ -67,9 +70,11 @@ export function framing(f:number,width:number,height:number){
  const intro=1-T.MathUtils.smoothstep(f,0,.67)
  const zoom=T.MathUtils.lerp(at(2),at(8),portrait)
  let x=T.MathUtils.lerp(at(3),at(9),portrait)
- const y=T.MathUtils.lerp(at(4),at(10),portrait)
+ // On short phones, keep the hair below the two-line header.
+ const inset=portrait*intro*(1-T.MathUtils.smoothstep(height,590,750))*.052
+ const y=T.MathUtils.lerp(at(4),at(10),portrait)+inset
  if(landscape)x-=.24*intro
- return {at,zoom:zoom*(1-(landscape ? .105 : 0)*intro),x,y}
+ return {at,zoom:zoom*(1-(landscape ? .105 : 0)*intro),x,y,portrait}
 }
 
 // Monotone cubic interpolation preserves continuity without overshooting a pose.

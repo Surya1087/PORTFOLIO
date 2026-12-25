@@ -1,3 +1,4 @@
+import {usePortraitFocus} from './usePortraitFocus'
 import type { AvatarPointer } from './useAvatarPointer'
 import {cameraGoal,framing,watchStops} from './cameraTrack'
 import {useEffect, useMemo, useRef} from 'react'
@@ -8,16 +9,17 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 const fragment=`
  uniform sampler2D photo;
+ uniform vec3 lens;
  uniform vec2 gaze;
  uniform float tracking;
  uniform float convergence;
- varying float focusBlur;
+ varying float portraitDepth;
  uniform float turn;
  varying vec2 source;
  varying vec3 light;
  varying vec3 tint;
  vec3 pixel(vec2 p){
-   return texture2D(photo,p/1254.,focusBlur).rgb;
+   return texture2D(photo,p/1254.).rgb;
  }
  void main(){
    vec2 p=source;
@@ -43,7 +45,9 @@ const fragment=`
      vec3 moved=mix(white,iris,1.-smoothstep(18.,20.5,length(delta)));
      rgb=mix(rgb,moved,inside*tracking);
    }
-   gl_FragColor=vec4(rgb*tint*light,1.);
+   float distanceToFocus = abs(portraitDepth-lens.x);
+   float defocus = smoothstep(lens.y, lens.y + 21. + lens.y * 3., distanceToFocus);
+   gl_FragColor=vec4(rgb*tint*light, lens.z>0. ? defocus : 1.);
    #include <colorspace_fragment>
  }
 `
@@ -58,9 +62,10 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
   return list
  },[scene])
  const photo=parts.find(p=>p.material.map)?.material.map
- const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0},convergence:{value:3},turn:{value:0}}),[photo])
+ const lens=usePortraitFocus()
+ const uniforms=useMemo(()=>({lens:{value:lens},photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0},convergence:{value:3},turn:{value:0}}),[lens,photo])
  const material=useMemo(()=>new T.ShaderMaterial({uniforms,vertexColors:true,fragmentShader:fragment,vertexShader:`
-  varying float focusBlur;
+  varying float portraitDepth;
   varying vec2 source;
   varying vec3 tint;
   varying vec3 light;
@@ -73,8 +78,7 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
    float rim=pow(1.-abs(n.z),3.);
    light=mix(vec3(1.),vec3(.67+.49*key)+rim*vec3(.18,.23,.29),turn);
    vec4 world=modelMatrix*vec4(position,1.);
-   float depth=abs(world.z)*1254./length(modelMatrix[0].xyz);
-   focusBlur=smoothstep(.16,.8,turn)*smoothstep(18.,152.,depth)*2.8;
+   portraitDepth=world.z*1254./length(modelMatrix[0].xyz);
    gl_Position=projectionMatrix*viewMatrix*world;
   }
  `}),[uniforms])
@@ -98,7 +102,11 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
   state.progress=goal+(delta+impulse*step)*decay
   state.velocity=(state.velocity-rate*impulse*step)*decay
   const f=T.MathUtils.clamp(state.progress,0,7)
-  const {at,zoom,x,y}=framing(f,size.width,size.height)
+  const {at,zoom,x,y,portrait}=framing(f,size.width,size.height)
+  // Keep fine details at narrow widths. Bypass postprocessing altogether
+  // when the entire lens footprint would be below a third of a pixel.
+  const radius=at(13)*(1-.09*portrait)
+  lens.set(at(11),at(12),radius*size.height < .33 ? 0 : radius)
   const scale=size.height*zoom/1254
   const targetX=(x-.5)*size.width,targetY=(.5-y)*size.height
   const travel=T.MathUtils.smoothstep(f,.35,.9)*(1-T.MathUtils.smoothstep(f,4.15,4.85))
@@ -114,7 +122,7 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
   model.position.set(at(0)-627,627-at(1),z).applyQuaternion(model.quaternion).multiplyScalar(-scale)
   model.position.x+=targetX
   model.position.y+=targetY
-  model.position.y=Math.min(model.position.y,scale*(625+88*travel)*Math.cos(pitch)-size.height*.5)
+  model.position.y=Math.min(model.position.y,scale*(690+23*travel)*Math.cos(pitch)-size.height*.5)
   const gaze=uniforms.gaze.value
   // Project the center between both eyes after the orbit and tilt.
   const eye=state.eye.set(9,211,222).applyQuaternion(model.quaternion).multiplyScalar(scale).add(model.position)
