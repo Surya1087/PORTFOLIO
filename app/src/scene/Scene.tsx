@@ -1,5 +1,5 @@
 import type { AvatarPointer } from './useAvatarPointer'
-import {cameraTrack} from './cameraTrack'
+import {cameraGoal,framing,watchStops} from './cameraTrack'
 import {useEffect, useMemo, useRef} from 'react'
 import {useFrame, useLoader} from '@react-three/fiber'
 import * as T from 'three'
@@ -10,6 +10,7 @@ const fragment=`
  uniform sampler2D photo;
  uniform vec2 gaze;
  uniform float tracking;
+ uniform float convergence;
  varying float focusBlur;
  uniform float turn;
  varying vec2 source;
@@ -31,7 +32,7 @@ const fragment=`
      float bottom=4.+24.*h;
      float inside=smoothstep(0.,3.,min(q.y-top,bottom-q.y))*step(abs(u),1.);
      vec2 original=left?vec2(540.,435.):vec2(734.,436.);
-     vec2 center=eye+vec2(gaze.x*24.+(left?3.:-3.),gaze.y*13.+2.);
+     vec2 center=eye+vec2(gaze.x*24.+(left?1.:-1.)*convergence,gaze.y*13.+2.);
      vec2 delta=(p-center)*vec2(1.+turn*.11,1.);
      // Sample the original clay grain from the clear upper part of the sclera.
      vec3 white=pixel(eye+vec2(q.x*.55,-15.+q.y*.25));
@@ -57,7 +58,7 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
   return list
  },[scene])
  const photo=parts.find(p=>p.material.map)?.material.map
- const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0},turn:{value:0}}),[photo])
+ const uniforms=useMemo(()=>({photo:{value:photo},gaze:{value:new T.Vector2()},tracking:{value:0},convergence:{value:3},turn:{value:0}}),[photo])
  const material=useMemo(()=>new T.ShaderMaterial({uniforms,vertexColors:true,fragmentShader:fragment,vertexShader:`
   varying float focusBlur;
   varying vec2 source;
@@ -78,50 +79,30 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
   }
  `}),[uniforms])
  const state=useMemo(()=>({
-  eye:new T.Vector3(),pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0]
+  eye:new T.Vector3(),pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0],initialized:false
  }),[])
- useEffect(()=>{
-  const entries=Array.from(document.querySelectorAll('.tl-entry'))
-  const gallery=document.querySelector('.wk-gallery')
-  function measure(){
-   const top=(el:Element)=>el.getBoundingClientRect().top+scrollY
-   const end=gallery?top(gallery):document.body.scrollHeight
-   state.stops=[0,...entries.map(e=>top(e)-innerHeight*.3),end,end+innerWidth]
-  }
-  const observer=new ResizeObserver(measure)
-  observer.observe(document.body);entries.forEach(el=>observer.observe(el))
-  measure()
-  window.addEventListener('resize',measure)
-  return ()=>{
-   window.removeEventListener('resize',measure)
-   observer.disconnect()
-  }
- },[state])
+ useEffect(()=>watchStops(stops=>{state.stops=stops}),[state])
  useFrame(({size},dt)=>{
   const {stops,parallax,pointer}=state
   const cursor=input.current
   if(cursor.active) pointer.set(2*cursor.x/size.width-1,1-2*cursor.y/size.height)
   else pointer.set(0,0)
-  const ratio=size.width/size.height
-  let i=0
-  while(i<stops.length-2 && scrollY>=stops[i+1])i++
-  const portion=T.MathUtils.clamp((scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]),0,1)
-  // Exact critically damped response. Preserve velocity across scroll reversals.
-  const goal=i+portion
-  const step=Math.min(dt,.11), rate=10.5, decay=Math.exp(-rate*step)
+  const goal=cameraGoal(stops,window.scrollY)
+  if(!state.initialized && stops.length>1){
+   state.progress=goal
+   state.initialized=true
+  }
+  // Critically damped travel keeps velocity continuous when the user reverses.
+  const step=Math.min(dt,.1), rate=8.8, decay=Math.exp(-rate*step)
   const delta=state.progress-goal, impulse=state.velocity+rate*delta
   state.progress=goal+(delta+impulse*step)*decay
   state.velocity=(state.velocity-rate*impulse*step)*decay
   const f=T.MathUtils.clamp(state.progress,0,7)
-  const at=cameraTrack(f)
-  const mobile=1-T.MathUtils.smoothstep(ratio,.55,1.2)
-  const travel=T.MathUtils.smoothstep(f,.29,.75)*(1-T.MathUtils.smoothstep(f,4.12,4.92))
-  const zoom=at(2)*(1-.34*mobile*travel-(.047+.08*mobile)*(1-T.MathUtils.smoothstep(f,.29,.48)))
+  const {at,zoom,x,y}=framing(f,size.width,size.height)
   const scale=size.height*zoom/1254
-  const anchorX=.5+(at(3)-.5)*(1-.52*mobile)
-  const anchorY=at(4)+.1*mobile*travel
-  const targetX=(anchorX-.5)*size.width,targetY=(.5-anchorY)*size.height
-  parallax.lerp(pointer,1-Math.exp(-3.8*dt))
+  const targetX=(x-.5)*size.width,targetY=(.5-y)*size.height
+  const travel=T.MathUtils.smoothstep(f,.35,.9)*(1-T.MathUtils.smoothstep(f,4.15,4.85))
+  parallax.lerp(pointer,1-Math.exp(-3.15*dt))
   const yaw=-at(5)+parallax.x*.07
   // Positive X rotation tilts the face down, while pointer Y is positive up.
   const pitch=at(6)-parallax.y*.063
@@ -139,6 +120,9 @@ export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onR
   const eye=state.eye.set(9,211,222).applyQuaternion(model.quaternion).multiplyScalar(scale).add(model.position)
   const dx=pointer.x*size.width*.5-eye.x
   const dy=-pointer.y*size.height*.5+eye.y
+  // Bring the pupils inward only as the cursor approaches the bridge.
+  const near=1-T.MathUtils.smoothstep(Math.hypot(dx,dy)/scale,18,166)
+  uniforms.convergence.value=T.MathUtils.damp(uniforms.convergence.value,2+near*12,19,dt)
   gaze.x=T.MathUtils.damp(gaze.x,Math.tanh(dx/(size.width*.211)),17,dt)
   gaze.y=T.MathUtils.damp(gaze.y,Math.tanh(dy/(size.height*.29)),17,dt)
   uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,cursor.active?1:0,25,dt)

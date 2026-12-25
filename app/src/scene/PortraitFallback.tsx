@@ -1,14 +1,13 @@
 import type { AvatarPointer } from './useAvatarPointer'
 import {useEffect,useRef} from 'react'
-import {cameraTrack} from './cameraTrack'
+import {cameraGoal,framing,watchStops} from './cameraTrack'
 
 // Same front portrait and scroll framing for browsers without WebGL.
 export default function PortraitFallback({pointer}:{pointer:AvatarPointer}){
  const ref=useRef<HTMLDivElement>(null)
  useEffect(()=>{
   const layer=ref.current!
-  const entries=Array.from(document.querySelectorAll('.tl-entry'))
-  const gallery=document.querySelector('.wk-gallery')
+  let stops:number[]=[]
   const eyes=layer.querySelector('svg')!
   const cursor=pointer.current
   const pupils=eyes.querySelectorAll('circle')
@@ -26,30 +25,22 @@ export default function PortraitFallback({pointer}:{pointer:AvatarPointer}){
   function render(){
    frame=0
    aim()
-   const end=gallery?gallery.getBoundingClientRect().top+scrollY:document.body.scrollHeight
-   const stops=[0,...entries.map(e=>e.getBoundingClientRect().top+scrollY-innerHeight*.3),end,end+innerWidth]
-   let i=0
-   while(i<stops.length-2 && scrollY>stops[i+1])i++
-   const f=i+Math.min(1,Math.max(0,scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]))
-   const at=cameraTrack(f)
-   const mobile=innerWidth/innerHeight<.8
-   const start=Math.max(0,Math.min(1,(.48-f)/.19))
-   const travel=Math.min(1,Math.max(0,(f-.29)/.46),Math.max(0,(4.92-f)/.8))
-   const side=innerHeight*at(2)*(1-start*(mobile?.127:.047)-(mobile?.34*travel:0))
-   const x=innerWidth*(.5+(at(3)-.5)*(mobile?.48:1))-side*at(0)/1254
-   const y=Math.max(innerHeight-side,innerHeight*at(4)-side*at(1)/1254)
+   const f=cameraGoal(stops,scrollY)
+   const shot=framing(f,innerWidth,innerHeight)
+   const side=innerHeight*shot.zoom
+   const x=innerWidth*shot.x-side*shot.at(0)/1254
+   const y=Math.max(innerHeight-side,innerHeight*shot.y-side*shot.at(1)/1254)
    layer.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+side/1254+')'
   }
   function update(){if(!frame)frame=requestAnimationFrame(render)}
-  render()
+  const unwatch=watchStops(next=>{stops=next; update()})
   window.addEventListener('scroll',update,{passive:true})
-  window.addEventListener('resize',update)
   return ()=>{
    cursor.onChange=undefined
    layer.removeEventListener('transitionend',aim)
    cancelAnimationFrame(frame)
    window.removeEventListener('scroll',update)
-   window.removeEventListener('resize',update)
+   unwatch()
   }
  },[pointer])
  return <div ref={ref} style={{width:1254,height:1254,transformOrigin:'0 0',transition:'transform .2s ease-out'}}>

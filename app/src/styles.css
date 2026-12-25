@@ -90,6 +90,7 @@ canvas {
 /* ---------- 首屏 ---------- */
 .hero {
   min-height: 100vh;
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -1447,10 +1448,9 @@ canvas {
   }
 }
 
-/* ==================================================================
-   移动端适配（≤640px）——置于文件末尾，确保覆盖前面同优先级的基础规则
-   ================================================================== */
-@media (max-width: 640px) {
+/* Stack the gallery when a full card cannot fit the sticky viewport. */
+@media (max-width: 640px), (max-width: 820px) and (orientation: portrait), (max-height: 520px) {
+  .timeline, .resume-title { width: 100%; margin-right: 0; }
   /* 3) 时间轴文案可读性：每条履历文字落在一块圆角深色半透卡片（tl-body）上，
         与明亮杂乱的 3D 背景清晰分离；标题不在卡片内，单独加紧贴字缘的 1px 暗描边。 */
   .tl-body {
@@ -1571,4 +1571,48 @@ body:has(.wk-detail) .resume-download{visibility:hidden}
   outline: 2px solid #fff;
   outline-offset: 3px;
   box-shadow: 0 0 0 6px #12191bcc;
+}
+
+/* Let the controls leave with the intro on phones, clear of the timeline. */
+@media (max-width: 820px), (max-height: 520px) {
+  .lang-toggle, .github-link, .resume-download { position: absolute; }
+  .tl-body { background-color: rgba(10, 13, 20, .54); }
+  .wk-card { padding: clamp(28px, 6svh, 64px) clamp(24px, 6vw, 64px); }
+}
+@media (max-width: 820px) and (orientation: portrait) {
+  .timeline, .resume-title { max-width: 540px; margin-inline: auto; }
+  .hero { padding-bottom: 5svh; }
+  .scroll-cue { margin-top: 2.4svh; }
+}
+@media (max-width: 375px) {
+  .hm-tr { display:none; }
+  .hm-tl { max-width: 90vw; }
+  .resume { padding-inline: 16px; }
+  .tl-entry { padding-left: 24px; }
+  .tl-body { padding: 16px; }
+  .tl-group { margin-top: 1.15em; }
+}
+@media (max-height: 700px) {
+  .scroll-cue-track { height: 18px; }
+  .scroll-cue { gap: 5px; }
+  .about-title { margin-bottom: .16em; }
+}
+@media (min-width: 540px) and (max-height: 520px) and (min-aspect-ratio: 5/4) {
+  .hero { justify-content: center; padding: 58px 5vw 12px 48vw; }
+  .about { padding: 0; }
+  .about-title { font-size: clamp(30px,5vw,48px); }
+  .scroll-cue { margin-top: 12px; }
+  .hm-tl { left: 22px; top: 16px; max-width: 46vw; font-size: 8px; }
+  .hm-right, .hm-tr { display: none; }
+  .resume-title, .timeline { width: 50%; margin-left: auto; margin-right: 0; }
+  .tl-entry { padding-left: 22px; }
+  .tl-body { padding: 14px 16px; }
+  .wk-card { display:grid; grid-template-columns: 1fr 32%; align-items:center; }
+  .wk-card-cover { width: 100%; margin: 0; }
+  .wk-card-body { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) and (max-height: 615px) {
+  .scroll-cue-track, .hm-bl { display: none; }
+  .about-body { line-height: 1.22; }
+  .scroll-cue-label::after { content: ' ↓'; }
 }
