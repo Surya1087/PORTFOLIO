@@ -4,3 +4,7 @@ node_modules
 
 app/dist/
 *.tsbuildinfo
+
+.vercel
+/dist/
+.env*

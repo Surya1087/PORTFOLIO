@@ -1566,8 +1566,9 @@ body:has(.wk-detail) .resume-download{visibility:hidden}
   mask-composite:intersect;
 }
 
-.motion-toggle{position:fixed;top:16px;right:234px;z-index:110;display:grid;place-items:center;width:32px;height:32px;color:var(--ink);background:#0c1018cd;border:1px solid var(--line);border-radius:50%;backdrop-filter:blur(10px);cursor:pointer}
-.motion-toggle:hover{background:#141a26}
-.motion-toggle:focus-visible{outline:2px solid white;outline-offset:3px}
-body:has(.wk-detail) .motion-toggle{visibility:hidden}
-@media(max-width:600px){.motion-toggle{right:232px}}
+.about-body, .wk-card-tagline { text-wrap: balance; }
+:is(.github-link, .resume-download, .lang-toggle, .about-link, .wk-card-cover, .wk-detail-close):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #12191bcc;
+}

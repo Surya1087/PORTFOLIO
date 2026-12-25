@@ -1,5 +1,6 @@
+import { useAvatarPointer } from './scene/useAvatarPointer'
 import PortraitFallback from './scene/PortraitFallback'
-import { Suspense, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { motion, useScroll, useTransform, type MotionValue } from 'framer-motion'
 import Scene from './scene/Scene'
@@ -10,8 +11,8 @@ type Lang = 'en' | 'zh'
 
 const hasGL = Boolean(document.createElement("canvas").getContext("webgl2"))
 const COPY = {
-  en: {title:'About Surya', paragraphs:["I’m Surya, an IT student in Pune working in data science and AI. I build tools that help people explore why customers leave and find the exact clause they need in an insurance policy."]},
-  zh: {title:'About Surya', paragraphs:['我是 Surya，在浦那学习信息技术。我专注于数据科学和人工智能，开发客户流失分析工具和保险条款检索助手。']}
+  en: {title:'About Surya', paragraphs:["I’m Surya Pratap Singh, an IT student in Pune. I love digging into data, spotting patterns, and figuring out how machine learning models make decisions."]},
+  zh: {title:'About Surya', paragraphs:['我是 Surya Pratap Singh，在浦那学习信息技术。我喜欢探索数据、发现规律，弄清机器学习模型是如何做出判断的。']}
 }
 
 function Hero({ lang, cueOpacity }: { lang: Lang; cueOpacity: MotionValue<number> }) {
@@ -62,16 +63,10 @@ function LangToggle({ lang, onToggle }: { lang: Lang; onToggle: () => void }) {
 }
 
 export default function App() {
-  const [paused,setPaused]=useState(()=>{
-    try {return localStorage.getItem('surya.motion')==='paused'} catch {return false}
-  })
-  function toggleMotion(){
-    try {localStorage.setItem('surya.motion',paused?'playing':'paused')} catch { /* Private browsing */ }
-    setPaused(!paused)
-  }
+  const pointer = useAvatarPointer()
   const [ready,setReady]=useState(!hasGL)
   const [lang, setLang] = useState<Lang>('en')
-  const motionLabel=lang==='en'?(paused?'Play avatar motion':'Pause avatar motion'):(paused?'播放头像动画':'暂停头像动画')
+  useEffect(() => { document.documentElement.lang = lang }, [lang])
   const { scrollY } = useScroll()
   // 作品区蒙层：以作品区顶部从视口底进入到视口中部的进度，驱动 3D 渐暗 + 模糊
   const worksRef = useRef(null)
@@ -109,9 +104,9 @@ export default function App() {
         >
           <Suspense fallback={null}>
 
-            <Scene paused={paused} onReady={setReady} />
+            <Scene pointer={pointer} onReady={setReady} />
           </Suspense>
-        </Canvas>} {!hasGL && <PortraitFallback paused={paused} />}
+        </Canvas>} {!hasGL && <PortraitFallback pointer={pointer} />}
       </div>
 
       {/* 滚动渐暗蒙层 */}
@@ -134,16 +129,10 @@ export default function App() {
         aria-hidden="true"
       /> */}
 
-      {/* 中英切换暂时隐藏，默认中文 */}
       <a className="resume-download" download="Surya_Pratap_Singh_AI_ML.pdf" href="./Surya_Pratap_Singh_AI_ML.pdf">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
         {lang==='en'?'Résumé':'下载简历'}
       </a>
-      <button className="motion-toggle" type="button" onClick={toggleMotion} title={motionLabel} aria-label={motionLabel}>
-        <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
-          <path d={paused?'M5 2.5 17 10 5 17.5Z':'M4 3H8V17H4ZM12 3H16V17H12Z'}/>
-        </svg>
-      </button>
       <LangToggle lang={lang} onToggle={() => setLang((l) => (l === 'en' ? 'zh' : 'en'))} />
       <a className="github-link" href="https://github.com/Surya1087" aria-label="GitHub" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1a11 11 0 0 0-3.5 21.43c.55.1.75-.24.75-.53v-2.05c-3.07.67-3.71-1.3-3.71-1.3-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.68 2.58 1.19 3.21.91.1-.71.38-1.19.7-1.46-2.45-.28-5.02-1.23-5.02-5.45 0-1.2.43-2.19 1.14-2.96-.12-.28-.5-1.4.1-2.92 0 0 .93-.3 3.03 1.13a10.6 10.6 0 0 1 5.5 0c2.1-1.43 3.03-1.13 3.03-1.13.6 1.52.22 2.64.1 2.92.71.77 1.14 1.76 1.14 2.96 0 4.23-2.58 5.16-5.03 5.44.4.34.75 1.02.75 2.05v3c0 .3.2.64.76.53A11 11 0 0 0 12 1"/></svg></a>
 
@@ -156,7 +145,7 @@ export default function App() {
         <span className="hero-mark br">+</span>
         <div className="hero-meta hm-tl">
           <span className="hm-name">Surya Pratap Singh</span>
-          <span>Data Science · AI/ML Engineering</span>
+          <span>Data Science · AI/ML Engineer</span>
         </div>
         <div className="hero-meta hm-tr">Portfolio — 2026</div>
         <div className="hero-meta hm-bl">Code · Data · AI</div>

@@ -1,35 +1,36 @@
+import type { AvatarPointer } from './useAvatarPointer'
 import {useEffect,useRef} from 'react'
 import {cameraTrack} from './cameraTrack'
 
 // Same front portrait and scroll framing for browsers without WebGL.
-export default function PortraitFallback({paused}:{paused:boolean}){
+export default function PortraitFallback({pointer}:{pointer:AvatarPointer}){
  const ref=useRef<HTMLDivElement>(null)
  useEffect(()=>{
   const layer=ref.current!
-  if(paused && layer.style.transform) return
   const entries=Array.from(document.querySelectorAll('.tl-entry'))
   const gallery=document.querySelector('.wk-gallery')
   const eyes=layer.querySelector('svg')!
-  const move=(e:PointerEvent)=>{
-   if(paused || (e.pointerType==='touch') !== (e.type==='pointerup'))return
+  const cursor=pointer.current
+  const pupils=eyes.querySelectorAll('circle')
+  function aim(){
+   eyes.style.opacity=cursor.active?'1':'0'
+   if(!cursor.active)return
    const rect=layer.getBoundingClientRect()
-   const dx=23*Math.tanh((e.clientX-rect.left-rect.width*.506)/240)
-   const dy=12*Math.tanh((e.clientY-rect.top-rect.height*.332)/180)
-   eyes.style.opacity='1'
-   eyes.querySelectorAll('circle').forEach(p=>p.style.transform='translate('+dx+'px,'+dy+'px)')
+   const dx=23*Math.tanh((cursor.x-rect.left-rect.width*.506)/240)
+   const dy=12*Math.tanh((cursor.y-rect.top-rect.height*.332)/180)
+   pupils.forEach(p=>p.style.transform='translate('+dx+'px,'+dy+'px)')
   }
-  const reset=(e:PointerEvent)=>{if(e.pointerType!=='touch')eyes.style.opacity='0'}
-  window.addEventListener('pointerup',move)
-  window.addEventListener('pointermove',move)
-  document.addEventListener('pointerleave',reset)
+  cursor.onChange=aim
+  layer.addEventListener('transitionend',aim)
   let frame=0
   function render(){
    frame=0
+   aim()
    const end=gallery?gallery.getBoundingClientRect().top+scrollY:document.body.scrollHeight
    const stops=[0,...entries.map(e=>e.getBoundingClientRect().top+scrollY-innerHeight*.3),end,end+innerWidth]
    let i=0
    while(i<stops.length-2 && scrollY>stops[i+1])i++
-   const f=paused?0:i+Math.min(1,Math.max(0,scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]))
+   const f=i+Math.min(1,Math.max(0,scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]))
    const at=cameraTrack(f)
    const mobile=innerWidth/innerHeight<.8
    const start=Math.max(0,Math.min(1,(.48-f)/.19))
@@ -41,11 +42,16 @@ export default function PortraitFallback({paused}:{paused:boolean}){
   }
   function update(){if(!frame)frame=requestAnimationFrame(render)}
   render()
-  if(paused) return ()=>{window.removeEventListener('pointerup',move);window.removeEventListener('pointermove',move);document.removeEventListener('pointerleave',reset)}
   window.addEventListener('scroll',update,{passive:true})
   window.addEventListener('resize',update)
-  return ()=>{window.removeEventListener('pointerup',move);window.removeEventListener("pointermove",move);document.removeEventListener("pointerleave",reset);cancelAnimationFrame(frame);window.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
- },[paused])
+  return ()=>{
+   cursor.onChange=undefined
+   layer.removeEventListener('transitionend',aim)
+   cancelAnimationFrame(frame)
+   window.removeEventListener('scroll',update)
+   window.removeEventListener('resize',update)
+  }
+ },[pointer])
  return <div ref={ref} style={{width:1254,height:1254,transformOrigin:'0 0',transition:'transform .2s ease-out'}}>
    <img src="./avatar.png" width="1254" height="1254" alt=""/>
    <svg viewBox="0 0 1254 1254" style={{position:'absolute',inset:0,opacity:0,transition:'opacity .1s'}}>

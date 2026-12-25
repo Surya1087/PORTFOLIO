@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "mkdir -p dist && cp -R index.html assets fonts *.glb *.png *.pdf *.svg dist/",
+  "outputDirectory": "dist"
+}

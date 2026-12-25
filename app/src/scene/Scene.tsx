@@ -1,3 +1,4 @@
+import type { AvatarPointer } from './useAvatarPointer'
 import {cameraTrack} from './cameraTrack'
 import {useEffect, useMemo, useRef} from 'react'
 import {useFrame, useLoader} from '@react-three/fiber'
@@ -46,7 +47,7 @@ const fragment=`
  }
 `
 
-export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:boolean)=>void}){
+export default function Scene({onReady,pointer:input}:{pointer:AvatarPointer;onReady:(value:boolean)=>void}){
  useEffect(()=>{onReady(true)},[onReady])
  const mesh=useRef<T.Group>(null)
  const {scene}=useLoader(GLTFLoader,'./Surya.glb')
@@ -77,7 +78,7 @@ export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:bo
   }
  `}),[uniforms])
  const state=useMemo(()=>({
-  eye:new T.Vector3(),pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0],active:false,drawn:false,lastWidth:0,lastHeight:0
+  eye:new T.Vector3(),pointer:new T.Vector2(),parallax:new T.Vector2(),progress:0,velocity:0,stops:[0]
  }),[])
  useEffect(()=>{
   const entries=Array.from(document.querySelectorAll('.tl-entry'))
@@ -87,41 +88,26 @@ export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:bo
    const end=gallery?top(gallery):document.body.scrollHeight
    state.stops=[0,...entries.map(e=>top(e)-innerHeight*.3),end,end+innerWidth]
   }
-  function move(e:PointerEvent){
-   if((e.pointerType==='touch') !== (e.type==='pointerup'))return
-   state.active=true
-   state.pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)
-  }
-  function reset(e:Event){if(e instanceof PointerEvent && e.pointerType==='touch')return;state.active=false;state.pointer.set(0,0)}
   const observer=new ResizeObserver(measure)
   observer.observe(document.body);entries.forEach(el=>observer.observe(el))
   measure()
   window.addEventListener('resize',measure)
-  window.addEventListener('pointermove',move,{passive:true,capture:true})
-  window.addEventListener('pointerup',move,{passive:true})
-  window.addEventListener('blur',reset)
-  document.addEventListener('pointerleave',reset)
   return ()=>{
    window.removeEventListener('resize',measure)
-   window.removeEventListener('pointermove',move,true)
-   window.removeEventListener('pointerup',move)
-   window.removeEventListener('blur',reset)
-   document.removeEventListener('pointerleave',reset)
+   observer.disconnect()
   }
  },[state])
  useFrame(({size},dt)=>{
   const {stops,parallax,pointer}=state
-  if(paused && state.drawn && size.width===state.lastWidth && size.height===state.lastHeight) return
-  state.drawn=true
-  state.lastWidth=size.width
-  state.lastHeight=size.height
-  if(paused){state.progress=0;state.velocity=0;pointer.set(0,0);parallax.set(0,0)}
+  const cursor=input.current
+  if(cursor.active) pointer.set(2*cursor.x/size.width-1,1-2*cursor.y/size.height)
+  else pointer.set(0,0)
   const ratio=size.width/size.height
   let i=0
   while(i<stops.length-2 && scrollY>=stops[i+1])i++
   const portion=T.MathUtils.clamp((scrollY-stops[i])/Math.max(1,stops[i+1]-stops[i]),0,1)
   // Exact critically damped response. Preserve velocity across scroll reversals.
-  const goal=paused?0:i+portion
+  const goal=i+portion
   const step=Math.min(dt,.11), rate=10.5, decay=Math.exp(-rate*step)
   const delta=state.progress-goal, impulse=state.velocity+rate*delta
   state.progress=goal+(delta+impulse*step)*decay
@@ -137,7 +123,8 @@ export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:bo
   const targetX=(anchorX-.5)*size.width,targetY=(.5-anchorY)*size.height
   parallax.lerp(pointer,1-Math.exp(-3.8*dt))
   const yaw=-at(5)+parallax.x*.07
-  const pitch=at(6)+parallax.y*.063
+  // Positive X rotation tilts the face down, while pointer Y is positive up.
+  const pitch=at(6)-parallax.y*.063
   const model=mesh.current!
   model.scale.setScalar(scale*1254)
   uniforms.turn.value=Math.min(1,Math.abs(yaw)+Math.abs(pitch))
@@ -154,7 +141,7 @@ export default function Scene({onReady,paused}:{paused:boolean;onReady:(value:bo
   const dy=-pointer.y*size.height*.5+eye.y
   gaze.x=T.MathUtils.damp(gaze.x,Math.tanh(dx/(size.width*.211)),17,dt)
   gaze.y=T.MathUtils.damp(gaze.y,Math.tanh(dy/(size.height*.29)),17,dt)
-  uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,state.active&&!paused?1:0,25,dt)
+  uniforms.tracking.value=T.MathUtils.damp(uniforms.tracking.value,cursor.active?1:0,25,dt)
  })
  return <group ref={mesh}>
   {parts.map(part=><mesh key={part.uuid} name={part.name} geometry={part.geometry} material={material}/>)}

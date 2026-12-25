@@ -26,7 +26,8 @@ function profile(zh:boolean): {title:string; entries:ResumeEntry[]} {
  {period:'01.2026 — 02.2026',place:'Prodigy Infotech',role:t('Data Science Intern','数据科学实习生'),points:[t('Built a Streamlit dashboard to explore why telecom customers leave.','使用 Streamlit 开发电信客户流失分析面板。'),t('Compared five models on 7,043 customer records. XGBoost reached a mean ROC-AUC of 0.85 in cross-validation.','基于 7,043 条记录比较五个模型，XGBoost 交叉验证平均 ROC-AUC 为 0.85。')]},
  {period:t('Tools','工具'),place:t('Development & AI','开发与人工智能'),groups:[{heading:t('Full stack','全栈开发'),items:['React, Node.js, JavaScript, C++','MongoDB, SQL, Git, Docker, CI/CD']},{heading:t('Machine learning','机器学习'),items:['Python, scikit-learn, XGBoost','NLP, RAG, LangChain, LangGraph, ChromaDB']}]},
  {period:t('Certifications','认证'),place:t('Coursework','课程'),groups:[{heading:'NPTEL',items:['Cloud Computing']},{heading:'Anthropic',items:['Claude 101','AI Fluency']}]},
- {period:'Pune, India',place:t('Get in touch','联系我'),groups:[{heading:'suryaujjain8@gmail.com',link:'mailto:suryaujjain8@gmail.com'},{heading:'LinkedIn ↗',link:'https://www.linkedin.com/in/surya6d6/'},{heading:'GitHub ↗',link:'https://github.com/Surya1087'}]}
+ {period:'Pune, India',place:t('Get in touch','联系我'),groups:[{heading:'suryaujjain8@gmail.com',link:'mailto:suryaujjain8@gmail.com'},{heading:'LinkedIn ↗',link:'https://www.linkedin.com/in/surya6d6/'},{heading:'GitHub ↗',link:'https://github.com/Surya1087'},
+   {heading:'Instagram @surya6d6 ↗',link:'https://www.instagram.com/surya6d6/'}]}
  ]}
 }
 const RESUME = {en:profile(false),zh:profile(true)}
